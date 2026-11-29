@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.18.7 formal and v1.19.0 test.3.6)
+name: Deploy Mingpai OCR (v1.18.7 formal and v1.19.0 test.4.1)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -278,8 +278,8 @@ jobs:
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
               s=p.read_text()
-              s=s.replace(old,new).replace('1.18.7-test.4-queuefix-r5','1.19.0-test.3.6-cardattrs-r36').replace('1.18.7-test.4','1.19.0-test.3.6')
-              s=s.replace('图片质量专项测试版','设备信息优化测试版').replace('mingpai-shell-v1187-test4-queuefix-r5','mingpai-shell-v1190-test36-cardattrs-r36')
+              s=s.replace(old,new).replace('1.18.7-test.4-queuefix-r5','1.19.0-test.4.1-export-r41').replace('1.18.7-test.4','1.19.0-test.4.1')
+              s=s.replace('图片质量专项测试版','设备信息优化测试版').replace('mingpai-shell-v1187-test4-queuefix-r5','mingpai-shell-v1190-test41-export-r41')
               assert '1.18.7-test.4' not in s
               p.write_text(s,encoding='utf-8')
               scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
@@ -290,14 +290,14 @@ jobs:
                       subprocess.run(['node','--check',str(f)],check=True)
           p=dest/'version-v118-test.json'
           m=json.loads(p.read_text())
-          m.update(version='1.19.0-test.3.6',mainJs=new,runtimeFiles=[new],publishedAt='2026-11-28')
+          m.update(version='1.19.0-test.4.1',mainJs=new,runtimeFiles=[new],publishedAt='2026-11-28')
           p.write_text(json.dumps(m,ensure_ascii=False,indent=2)+chr(10),encoding='utf-8')
           assert new in (dest/'core.html').read_text()
           assert old not in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.19.0-test.3.6";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.19.0-test.3.6";' in (dest/'coi-serviceworker.js').read_text()
+          assert 'const CLIENT_VERSION="1.19.0-test.4.1";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.19.0-test.4.1";' in (dest/'coi-serviceworker.js').read_text()
           assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
-          print('PASS v1.19.0-test.3.6 candidate; formal v1.18.7 unchanged byte for byte')
+          print('PASS v1.19.0-test.4.1 candidate; formal v1.18.7 unchanged byte for byte')
           PY
 
       - name: Compact homepage header on test route only
@@ -312,7 +312,7 @@ jobs:
           anchor="  // record heading"
           assert s.count(anchor)==1
           patch=r"""
-          // v1.19.0-test.3.6: reuse original work inputs and settings panel.
+          // v1.19.0-test.4.1: reuse original work inputs and settings panel.
           {
             const wd=d.getElementById('workdate'), op=d.getElementById('operatorName'), dep=d.getElementById('dept');
             if(brand&&wd&&op&&dep){
@@ -369,6 +369,64 @@ jobs:
                   subprocess.run(['node','--check',str(f)],check=True)
           assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           print('PASS test-only header patch; existing work inputs reused; formal unchanged')
+          PY
+
+      - name: Connect lazy LIMS export on test route only
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re,subprocess,hashlib
+          root=Path('app')
+          stable={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          p=root/'test-photoquality/index.html'
+          s=p.read_text()
+          start=s.index('  async function localExport(ev){')
+          end=s.index("  if(csv)csv.addEventListener('click',localExport,true);",start)
+          patch=r"""
+            let limsExportLoading=null,limsExportBusy=false;
+            function loadLimsExport(){
+              if(window.MingpaiLimsExportV11941?.build)return Promise.resolve(window.MingpaiLimsExportV11941);
+              if(limsExportLoading)return limsExportLoading;
+              limsExportLoading=new Promise((resolve,reject)=>{
+                const script=document.createElement('script');
+                script.src='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/lims-export-v1190-test4.1.js';
+                const fail=()=>{script.remove();reject(new Error('新版导出模块加载失败，请检查网络后重试'))};
+                script.onload=()=>{const mod=window.MingpaiLimsExportV11941;if(mod?.build&&mod.version==='1.19.0-test.4.1')resolve(mod);else fail()};
+                script.onerror=fail;
+                document.head.appendChild(script);
+              }).catch(e=>{limsExportLoading=null;throw e});
+              return limsExportLoading;
+            }
+            async function localExport(ev){
+              if(/MicroMessenger/i.test(navigator.userAgent||''))return;
+              ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+              if(limsExportBusy)return;
+              limsExportBusy=true;
+              try{
+                const rows=(await allRecords()).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+                if(!rows.length){alert('当前没有可导出的本地记录。');return}
+                const missing=rows.filter(r=>!String(r.name||'').trim()||!String(r.projectGroup||'').trim()||r.projectGroup==='未选').length;
+                if(missing&&!confirm('有'+missing+'条记录缺少设备名称或检定组，可能无法导入LIMS。是否继续下载？'))return;
+                const mod=await loadLimsExport(),blob=mod.build(rows);
+                const now=new Date(),stamp=now.getFullYear()+pad2(now.getMonth()+1)+pad2(now.getDate())+'_'+pad2(now.getHours())+pad2(now.getMinutes())+pad2(now.getSeconds());
+                const clean=v=>String(v||'').replace(/[\\/:*?"<>|]/g,'_').trim();
+                const unit=clean(d.getElementById('unitName')?.value||rows[0].unitName||rows[0].batch);
+                const op=clean(d.getElementById('operatorName')?.value||rows[0].operatorName);
+                const url=URL.createObjectURL(blob),a=d.createElement('a');a.href=url;a.download=(unit||op?[unit,op].filter(Boolean).join('_'):'设备铭牌数据_'+stamp)+'.xlsx';
+                d.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+              }catch(e){console.error('LIMS export failed',e);alert('下载失败：'+(e?.message||String(e)))}
+              finally{limsExportBusy=false}
+            }
+          """
+          s=s[:start]+patch+s[end:]
+          p.write_text(s,encoding='utf-8')
+          for i,js in enumerate(re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)):
+              if js.strip():
+                  f=Path('/tmp')/('mingpai-export-'+str(i)+'.js')
+                  f.write_text(js)
+                  subprocess.run(['node','--check',str(f)],check=True)
+          assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          print('PASS test-only lazy LIMS export; WeChat and formal unchanged')
           PY
 
       - name: Upload verified site
