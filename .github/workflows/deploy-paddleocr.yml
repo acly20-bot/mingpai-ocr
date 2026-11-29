@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.18.7 formal and v1.19.0 test.3.4)
+name: Deploy Mingpai OCR (v1.18.7 formal and v1.19.0 test.3.5)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -278,8 +278,8 @@ jobs:
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
               s=p.read_text()
-              s=s.replace(old,new).replace('1.18.7-test.4-queuefix-r5','1.19.0-test.3.4-cardattrs-r34').replace('1.18.7-test.4','1.19.0-test.3.4')
-              s=s.replace('图片质量专项测试版','设备信息优化测试版').replace('mingpai-shell-v1187-test4-queuefix-r5','mingpai-shell-v1190-test34-cardattrs-r34')
+              s=s.replace(old,new).replace('1.18.7-test.4-queuefix-r5','1.19.0-test.3.5-cardattrs-r35').replace('1.18.7-test.4','1.19.0-test.3.5')
+              s=s.replace('图片质量专项测试版','设备信息优化测试版').replace('mingpai-shell-v1187-test4-queuefix-r5','mingpai-shell-v1190-test35-cardattrs-r35')
               assert '1.18.7-test.4' not in s
               p.write_text(s,encoding='utf-8')
               scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
@@ -290,14 +290,14 @@ jobs:
                       subprocess.run(['node','--check',str(f)],check=True)
           p=dest/'version-v118-test.json'
           m=json.loads(p.read_text())
-          m.update(version='1.19.0-test.3.4',mainJs=new,runtimeFiles=[new],publishedAt='2026-11-28')
+          m.update(version='1.19.0-test.3.5',mainJs=new,runtimeFiles=[new],publishedAt='2026-11-28')
           p.write_text(json.dumps(m,ensure_ascii=False,indent=2)+chr(10),encoding='utf-8')
           assert new in (dest/'core.html').read_text()
           assert old not in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.19.0-test.3.4";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.19.0-test.3.4";' in (dest/'coi-serviceworker.js').read_text()
+          assert 'const CLIENT_VERSION="1.19.0-test.3.5";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.19.0-test.3.5";' in (dest/'coi-serviceworker.js').read_text()
           assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
-          print('PASS v1.19.0-test.3.4 candidate; formal v1.18.7 unchanged byte for byte')
+          print('PASS v1.19.0-test.3.5 candidate; formal v1.18.7 unchanged byte for byte')
           PY
 
       - name: Compact homepage header on test route only
@@ -312,7 +312,7 @@ jobs:
           anchor="  // record heading"
           assert s.count(anchor)==1
           patch=r"""
-          // v1.19.0-test.3.4: reuse original work inputs and settings panel.
+          // v1.19.0-test.3.5: reuse original work inputs and settings panel.
           {
             const wd=d.getElementById('workdate'), op=d.getElementById('operatorName'), dep=d.getElementById('dept');
             if(brand&&wd&&op&&dep){
@@ -321,14 +321,24 @@ jobs:
               depField.before(right);right.append(depField,opField);
               const chip=d.createElement('div');chip.className='field-date-chip';
               const short=d.createElement('span');short.setAttribute('aria-hidden','true');
-              const paint=()=>{short.textContent=/^\d{4}-\d{2}-\d{2}$/.test(wd.value)?wd.value.slice(2).replace(/-/g,'/'):'选日期'};
+              const today=()=>{const n=new Date(),pad=x=>String(x).padStart(2,'0');return [n.getFullYear(),pad(n.getMonth()+1),pad(n.getDate())].join('-')};
+              const paint=()=>{const v=wd.value||today();short.textContent=v.slice(2).replace(/-/g,'/')};
+              // Native value assignments (startup and record edits) do not emit change.
+              const valueDesc=Object.getOwnPropertyDescriptor(d.defaultView.HTMLInputElement.prototype,'value');
+              if(valueDesc?.get&&valueDesc?.set){
+                Object.defineProperty(wd,'value',{configurable:true,get(){return valueDesc.get.call(this)},set(v){valueDesc.set.call(this,v);paint()}});
+              }
+              if(!wd.value)wd.value=today();
               chip.append(short,wd);dateField.remove();brand.appendChild(chip);
               wd.setAttribute('aria-label','检定日期');
               wd.addEventListener('input',paint);wd.addEventListener('change',paint);
-              wd.addEventListener('click',()=>{try{wd.showPicker?.()}catch(e){}});
+              // Let the native input open its picker once, including in WeChat.
+              wd.addEventListener('change',()=>{if(!wd.value)wd.value=today();paint();try{d.defaultView.localStorage.setItem('mingpai-workdate',wd.value)}catch(e){}},true);
+              wd.addEventListener('focus',paint);
+              wd.addEventListener('blur',paint);
               paint();
               const st=d.createElement('style');
-              st.textContent=' .brand-inner .field-date-chip{order:2!important;margin-left:auto!important;flex:0 0 auto!important;position:relative;white-space:nowrap;color:#fff;font-size:13px;font-weight:650;padding:6px 2px;line-height:20px;font-variant-numeric:tabular-nums} .field-date-chip #workdate{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;opacity:0!important;cursor:pointer!important;padding:0!important;margin:0!important;min-width:0!important} .field-date-chip #workdate::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer} .brand-inner .field-weather-wrap{order:3!important;margin-left:0!important;margin-right:0!important} .brand-inner .field-settings-btn{order:4!important;margin:0!important;padding:4px!important;min-width:30px!important;font-size:19px!important} #fieldWork>.row:first-of-type{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important} #fieldWork .field-work-right{display:grid;grid-template-columns:minmax(0,1fr) 4.8em;gap:5px;min-width:0;align-items:end} #fieldWork .field-work-right .field{min-width:0!important;width:auto!important} #fieldWork .field-work-right #operatorName{padding-left:4px!important;padding-right:4px!important} #advancedSettings summary{display:none!important} @media(max-width:380px){.brand-inner{gap:3px!important}.brand-inner h1{font-size:13px!important}.brand-inner .field-date-chip{font-size:11px!important;padding:4px 0}.brand-inner .field-settings-btn{min-width:26px!important;padding:2px!important} #fieldWork .field-work-right{grid-template-columns:minmax(0,1fr) 4.6em;gap:3px}}';
+              st.textContent=' .brand-inner .field-date-chip{order:2!important;margin-left:auto!important;flex:0 0 auto!important;position:relative;white-space:nowrap;color:#fff;font-size:13px;font-weight:650;padding:6px 2px;line-height:20px;font-variant-numeric:tabular-nums} .field-date-chip #workdate{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;opacity:0!important;cursor:pointer!important;padding:0!important;margin:0!important;min-width:0!important} .field-date-chip #workdate::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer} .brand-inner .field-weather-wrap{order:3!important;margin-left:0!important;margin-right:0!important} .brand-inner .field-settings-btn{order:4!important;margin:0!important;padding:4px!important;min-width:30px!important;font-size:19px!important} #fieldWork>.row:first-of-type{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important} #fieldWork .field-work-right{display:grid;grid-template-columns:minmax(0,1fr) 4.8em;gap:5px;min-width:0;align-items:end} #fieldWork .field-work-right .field{min-width:0!important;width:auto!important} #fieldWork .field-work-right #operatorName{padding-left:4px!important;padding-right:4px!important} #advancedSettings summary{display:block!important;list-style:none!important;cursor:default!important} #advancedSettings summary::-webkit-details-marker{display:none!important} @media(max-width:380px){.brand-inner{gap:3px!important}.brand-inner h1{font-size:13px!important}.brand-inner .field-date-chip{font-size:11px!important;padding:4px 0}.brand-inner .field-settings-btn{min-width:26px!important;padding:2px!important} #fieldWork .field-work-right{grid-template-columns:minmax(0,1fr) 4.6em;gap:3px}}';
               d.head.appendChild(st);
             }
             const gear=d.querySelector('.field-settings-btn');
@@ -337,11 +347,18 @@ jobs:
               const icon=()=>{const open=advanced.style.display!=='none';gear.textContent=open?'✕':'⚙';gear.setAttribute('aria-label',open?'关闭设置':'设置');gear.setAttribute('aria-expanded',String(open))};
               gear.onclick=function(e){if(original)original.call(this,e);if(advanced.style.display!=='none'){if(advanced.tagName==='DETAILS')advanced.open=true;advanced.querySelectorAll('details').forEach(el=>el.open=true)}icon()};
               advanced.addEventListener('click',e=>{if(e.target.closest('summary'))e.preventDefault()});
+              advanced.addEventListener('keydown',e=>{if(e.target.closest('summary')&&['Enter',' '].includes(e.key))e.preventDefault()});
+              advanced.querySelectorAll('summary').forEach(el=>el.setAttribute('tabindex','-1'));
               icon();
             }
           }
           """
           s=s.replace(anchor,patch+'\n'+anchor)
+          # Reuse the existing generic modal history controller, with settings as lowest priority.
+          modal_anchor="    return null;\n  };\n  const sync=()=>{"
+          assert s.count(modal_anchor)==1
+          s=s.replace(modal_anchor,"    const settings=doc.getElementById('advancedSettings');\n    const gear=doc.querySelector('.field-settings-btn');\n    if(settings&&gear&&visible(settings))return {el:settings,button:gear};\n"+modal_anchor)
+          assert "const settings=doc.getElementById('advancedSettings');" in s
           p.write_text(s,encoding='utf-8')
           for i,js in enumerate(re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)):
               if js.strip():
