@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.18.7 formal and v1.19.0 test.5.1)
+name: Deploy Mingpai OCR (v1.18.7 formal and v1.19.0 test.5.2)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -274,12 +274,12 @@ jobs:
           dest=root/'test-photoquality'
           stable={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           old='index-B81hyAdU-v1187-photoquality-test4-queuefix.js'
-          new='index-B81hyAdU-v1190-quickreview-test5.1.js'
+          new='index-B81hyAdU-v1190-quickreview-test5.2.js'
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
               s=p.read_text()
-              s=s.replace(old,new).replace('1.18.7-test.4-queuefix-r5','1.19.0-test.5.1-quickreview-r51').replace('1.18.7-test.4','1.19.0-test.5.1')
-              s=s.replace('图片质量专项测试版','设备信息优化测试版').replace('mingpai-shell-v1187-test4-queuefix-r5','mingpai-shell-v1190-test51-quickreview-r51')
+              s=s.replace(old,new).replace('1.18.7-test.4-queuefix-r5','1.19.0-test.5.2-quickreview-r52').replace('1.18.7-test.4','1.19.0-test.5.2')
+              s=s.replace('图片质量专项测试版','设备信息优化测试版').replace('mingpai-shell-v1187-test4-queuefix-r5','mingpai-shell-v1190-test52-quickreview-r52')
               assert '1.18.7-test.4' not in s
               p.write_text(s,encoding='utf-8')
               scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
@@ -290,14 +290,14 @@ jobs:
                       subprocess.run(['node','--check',str(f)],check=True)
           p=dest/'version-v118-test.json'
           m=json.loads(p.read_text())
-          m.update(version='1.19.0-test.5.1',mainJs=new,runtimeFiles=[new],publishedAt='2026-11-28')
+          m.update(version='1.19.0-test.5.2',mainJs=new,runtimeFiles=[new],publishedAt='2026-11-28')
           p.write_text(json.dumps(m,ensure_ascii=False,indent=2)+chr(10),encoding='utf-8')
           assert new in (dest/'core.html').read_text()
           assert old not in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.19.0-test.5.1";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.19.0-test.5.1";' in (dest/'coi-serviceworker.js').read_text()
+          assert 'const CLIENT_VERSION="1.19.0-test.5.2";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.19.0-test.5.2";' in (dest/'coi-serviceworker.js').read_text()
           assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
-          print('PASS v1.19.0-test.5.1 candidate; formal v1.18.7 unchanged byte for byte')
+          print('PASS v1.19.0-test.5.2 candidate; formal v1.18.7 unchanged byte for byte')
           PY
 
       - name: Compact homepage header on test route only
@@ -312,7 +312,7 @@ jobs:
           anchor="  // record heading"
           assert s.count(anchor)==1
           patch=r"""
-          // v1.19.0-test.5.1: reuse original work inputs and settings panel.
+          // v1.19.0-test.5.2: reuse original work inputs and settings panel.
           {
             const wd=d.getElementById('workdate'), op=d.getElementById('operatorName'), dep=d.getElementById('dept');
             if(brand&&wd&&op&&dep){
@@ -430,6 +430,90 @@ jobs:
                   subprocess.run(['node','--check',str(f)],check=True)
           assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           print('PASS test-only lazy LIMS export; WeChat and formal unchanged')
+          PY
+
+      - name: Apply quick review checkbox style and layered Back handling
+        run: |
+          python - <<'PY'
+          import re,hashlib,subprocess
+          from pathlib import Path
+          root=Path('app')
+          stable={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          dest=root/'test-photoquality'
+          core=dest/'core.html'
+          c=core.read_text()
+          css="""<style id="v11952-qr-check">
+          #v155ImagePreview .qr-head input[data-qr-field="mandatoryVerification"]{
+            -webkit-appearance:none!important;appearance:none!important;accent-color:transparent!important;
+            box-sizing:border-box!important;width:15px!important;height:15px!important;flex:0 0 15px!important;
+            margin:0!important;border:1px solid rgba(255,255,255,.65)!important;border-radius:3px!important;
+            background:rgba(0,0,0,.67)!important;box-shadow:none!important;cursor:pointer;
+          }
+          #v155ImagePreview .qr-head input[data-qr-field="mandatoryVerification"]:checked{
+            background:rgba(0,0,0,.67) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8l3 3 7-7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% 100% no-repeat!important;
+          }
+          #v155ImagePreview .qr-head input[data-qr-field="mandatoryVerification"]:focus-visible{outline:1px solid white;outline-offset:2px}
+          </style>"""
+          assert c.count('</head>')==1
+          core.write_text(c.replace('</head>',css+'\n</head>'),encoding='utf-8')
+          p=dest/'index.html'
+          s=p.read_text()
+          js=r"""
+          (function v11952PreviewBackInit(){
+            'use strict';
+            const frame=document.getElementById('app');
+            if(!frame)return;
+            const marker='__mingpaiQuickReviewDepth11952';
+            let doc=null,observer=null,cropObserver=null,unwinding=false;
+            const level=()=>Number(history.state?.[marker]||0);
+            const preview=()=>doc?.getElementById('v155ImagePreview');
+            const crop=()=>doc?.getElementById('cropModal');
+            const shown=el=>!!el&&el.isConnected&&!el.hidden&&doc.defaultView.getComputedStyle(el).display!=='none';
+            const inner=()=>{const p=preview();if(!p)return null;if(shown(crop()))return crop();const m=p.querySelector('.qr-menu');return shown(m)?m:null};
+            const depth=()=>preview()?(inner()?2:1):0;
+            const reconcile=()=>{
+              if(unwinding)return;
+              const wanted=depth(),current=level();
+              if(wanted>current){
+                for(let n=current+1;n<=wanted;n++)history.pushState({...history.state,[marker]:n},'',location.href);
+              }else if(wanted<current){unwinding=true;history.go(wanted-current)}
+            };
+            window.addEventListener('popstate',()=>{
+              if(unwinding){unwinding=false;reconcile();return}
+              const p=preview();if(!p)return;
+              const current=level(),nested=inner();
+              if(nested&&current<2){
+                if(nested===crop())doc.getElementById('cropCancel')?.click();
+                else nested.querySelector('[data-v155-preview="cancel-menu"]')?.click();
+              }else if(current<1){p.querySelector('[data-v155-preview="close"]')?.click()}
+              // A refused close (busy or validation) must not leave an open viewer without a history entry.
+              setTimeout(reconcile,0);
+            });
+            function attach(){
+              let next;try{next=frame.contentDocument}catch{return}
+              if(!next?.body||next===doc)return;
+              observer?.disconnect();cropObserver?.disconnect();doc=next;unwinding=false;
+              observer=new MutationObserver(reconcile);
+              observer.observe(doc.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+              const cp=crop();if(cp){cropObserver=new MutationObserver(reconcile);cropObserver.observe(cp,{attributes:true,attributeFilter:['style','class','hidden']})}
+              reconcile();
+            }
+            frame.addEventListener('load',attach);attach();
+          })();
+          """
+          pattern=r'\(function v1183PreviewBackInit\(\)\{.*?\n\}\)\(\);'
+          s,n=re.subn(pattern,lambda m:js,s,flags=re.S)
+          assert n==1, 'legacy preview back handler missing'
+          assert 'v11841-modal-back' in s
+          p.write_text(s,encoding='utf-8')
+          for name in ('index.html','core.html'):
+              for i,code in enumerate(re.findall(r'<script[^>]*>(.*?)</script>',(dest/name).read_text(),re.I|re.S)):
+                  if code.strip():
+                      f=Path('/tmp')/('qr52-'+name+str(i)+'.js')
+                      f.write_text(code)
+                      subprocess.run(['node','--check',str(f)],check=True)
+          assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          print('PASS quick review checkbox and layered Back; formal unchanged')
           PY
 
       - name: Upload verified site
