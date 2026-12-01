@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.0 formal and test.6.1)
+name: Deploy Mingpai OCR (v1.19.0 formal and v1.19.1 test.1)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -560,6 +560,118 @@ jobs:
           assert 'lims-export-v1190-test4.1.js' in (root/'index.html').read_text()
           assert verified=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in src.iterdir() if p.is_file()}
           print('PASS v1.19.0 formal promoted from verified test.6.1; test route unchanged')
+          PY
+
+      - name: QQ WebGPU compatibility experiment on test route only
+        run: |
+          python - <<'PY'
+          import json,re,hashlib,subprocess
+          from pathlib import Path
+          root=Path('app')
+          dest=root/'test-photoquality'
+          stable={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          js=r"""
+          (() => {
+            'use strict';
+            if(!/QQBrowser|MQQBrowser/i.test(navigator.userAgent||'') || /MicroMessenger/i.test(navigator.userAgent||''))return;
+            const installed=new WeakSet(), fallback=new WeakSet();
+            const tag=Object.prototype.toString;
+            const isBuffer=v=>tag.call(v)==='[object ArrayBuffer]';
+            const isShared=v=>tag.call(v)==='[object SharedArrayBuffer]';
+            function install(queue){
+              if(!queue)return;
+              let owner=queue;
+              while(owner&&!Object.prototype.hasOwnProperty.call(owner,'writeBuffer'))owner=Object.getPrototypeOf(owner);
+              if(!owner||installed.has(owner))return;
+              const desc=Object.getOwnPropertyDescriptor(owner,'writeBuffer');
+              const native=desc?.value;
+              if(typeof native!=='function')return;
+              function converted(q,buffer,bufferOffset,data,dataOffset,size){
+                const view=ArrayBuffer.isView(data);
+                if(!view&&!isShared(data))return null;
+                const unit=view?(data.BYTES_PER_ELEMENT||1):1;
+                const offset=dataOffset===undefined?0:Number(dataOffset);
+                const length=view?data.byteLength:data.byteLength;
+                const count=size===undefined?length/unit-offset:Number(size);
+                if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(count)||offset<0||count<0||offset*unit+count*unit>length)return null;
+                const backing=view?data.buffer:data;
+                const start=(view?data.byteOffset:0)+offset*unit;
+                const bytes=count*unit;
+                // A normal ArrayBuffer can be passed without copying the weights.
+                // ArrayBuffer offsets and sizes are bytes, unlike TypedArray elements.
+                if(isBuffer(backing))return [buffer,bufferOffset,backing,start,bytes];
+                const copy=new Uint8Array(bytes);
+                copy.set(new Uint8Array(backing,start,bytes));
+                return [buffer,bufferOffset,copy.buffer,0,bytes];
+              }
+              function writeBuffer(buffer,bufferOffset,data,dataOffset,size){
+                if(fallback.has(this)){
+                  const args=converted(this,buffer,bufferOffset,data,dataOffset,size);
+                  if(args)return Reflect.apply(native,this,args);
+                }
+                try{return Reflect.apply(native,this,arguments)}
+                catch(err){
+                  if(!(err instanceof TypeError)||!/ArrayBuffer/i.test(String(err.message)))throw err;
+                  const args=converted(this,buffer,bufferOffset,data,dataOffset,size);
+                  if(!args)throw err;
+                  const result=Reflect.apply(native,this,args);
+                  fallback.add(this);
+                  console.info('[QQ WebGPU test.1] writeBuffer compatibility enabled');
+                  return result;
+                }
+              }
+              try{Object.defineProperty(owner,'writeBuffer',{...desc,value:writeBuffer});installed.add(owner)}
+              catch(e){console.warn('[QQ WebGPU test.1] queue patch unavailable',e)}
+            }
+            // Prefer the exposed prototype; some browser implementations expose
+            // the queue only through GPUDevice, so install before requestDevice resolves.
+            if(globalThis.GPUQueue?.prototype)install(globalThis.GPUQueue.prototype);
+            function hookDevice(adapter){
+              if(!adapter)return;
+              let owner=adapter;
+              while(owner&&!Object.prototype.hasOwnProperty.call(owner,'requestDevice'))owner=Object.getPrototypeOf(owner);
+              if(!owner||installed.has(owner))return;
+              const desc=Object.getOwnPropertyDescriptor(owner,'requestDevice'),native=desc?.value;
+              if(typeof native!=='function')return;
+              try{Object.defineProperty(owner,'requestDevice',{...desc,value:function(...args){
+                return Reflect.apply(native,this,args).then(device=>{install(device.queue);return device});
+              }});installed.add(owner)}catch(e){console.warn('[QQ WebGPU test.1] device hook unavailable',e)}
+            }
+            if(globalThis.GPUAdapter?.prototype)hookDevice(globalThis.GPUAdapter.prototype);
+            else if(navigator.gpu){
+              let owner=navigator.gpu;
+              while(owner&&!Object.prototype.hasOwnProperty.call(owner,'requestAdapter'))owner=Object.getPrototypeOf(owner);
+              const desc=owner&&Object.getOwnPropertyDescriptor(owner,'requestAdapter'),native=desc?.value;
+              if(typeof native==='function')try{Object.defineProperty(owner,'requestAdapter',{...desc,value:function(...args){
+                return Reflect.apply(native,this,args).then(adapter=>{hookDevice(adapter);return adapter});
+              }})}catch(e){console.warn('[QQ WebGPU test.1] adapter hook unavailable',e)}
+            }
+          })();
+          """
+          f=Path('/tmp/qq-gpu-test1.js')
+          f.write_text(js)
+          subprocess.run(['node','--check',str(f)],check=True)
+          for name in ('index.html','core.html','coi-serviceworker.js'):
+              p=dest/name
+              s=p.read_text().replace('1.19.0-test.6.1-cloud-r61','1.19.1-test.1-qqgpu-r1').replace('1.19.0-test.6.1','1.19.1-test.1').replace('mingpai-shell-v1190-test61-cloud-r61','mingpai-shell-v1191-test1-qqgpu-r1').replace('设备信息优化测试版','QQ WebGPU专项测试版')
+              if name=='core.html':
+                  assert s.count('<head>')==1
+                  s=s.replace('<head>','<head>\n<script id="qq-webgpu-test1">\n'+js+'\n</script>',1)
+              p.write_text(s,encoding='utf-8')
+              for i,code in enumerate([s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)):
+                  if code.strip():
+                      f=Path('/tmp')/('qq-gpu-'+name+str(i)+'.js')
+                      f.write_text(code)
+                      subprocess.run(['node','--check',str(f)],check=True)
+          p=dest/'version-v118-test.json'
+          m=json.loads(p.read_text())
+          assert m['mainJs']=='index-B81hyAdU-v1190-cloud-test6.1.js'
+          m.update(version='1.19.1-test.1',publishedAt='2026-12-01')
+          p.write_text(json.dumps(m,ensure_ascii=False,indent=2)+chr(10),encoding='utf-8')
+          assert 'const CLIENT_VERSION="1.19.1-test.1";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.19.1-test.1";' in (dest/'coi-serviceworker.js').read_text()
+          assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          print('PASS QQ-only experimental compatibility; formal unchanged')
           PY
 
       - name: Upload verified site
