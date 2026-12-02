@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.0 formal and v1.19.1 test.4)
+name: Deploy Mingpai OCR (v1.19.0 formal and v1.19.1 test.4.1)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -683,10 +683,10 @@ jobs:
           dest=root/'test-photoquality'
           stable={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           old='index-B81hyAdU-v1190-cloud-test6.1.js'
-          new='index-B81hyAdU-v1191-fixes-test4.js'
+          new='index-B81hyAdU-v1191-fixes-test4.1.js'
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
-              s=p.read_text().replace(old,new).replace('1.19.1-test.1-qqgpu-r1','1.19.1-test.4-fixes-r4').replace('1.19.1-test.1','1.19.1-test.4').replace('mingpai-shell-v1191-test1-qqgpu-r1','mingpai-shell-v1191-test4-fixes-r4').replace('QQ WebGPU专项测试版','同步及审核修复测试版')
+              s=p.read_text().replace(old,new).replace('1.19.1-test.1-qqgpu-r1','1.19.1-test.4.1-fixes-r41').replace('1.19.1-test.1','1.19.1-test.4.1').replace('mingpai-shell-v1191-test1-qqgpu-r1','mingpai-shell-v1191-test41-fixes-r41').replace('QQ WebGPU专项测试版','同步及审核修复测试版')
               p.write_text(s,encoding='utf-8')
               for i,code in enumerate([s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)):
                   if code.strip():
@@ -696,13 +696,13 @@ jobs:
           p=dest/'version-v118-test.json'
           m=json.loads(p.read_text())
           assert m['mainJs']==old
-          m.update(version='1.19.1-test.4',mainJs=new,runtimeFiles=[new],publishedAt='2026-12-02')
+          m.update(version='1.19.1-test.4.1',mainJs=new,runtimeFiles=[new],publishedAt='2026-12-02')
           p.write_text(json.dumps(m,ensure_ascii=False,indent=2)+chr(10),encoding='utf-8')
           assert new in (dest/'core.html').read_text()
           assert old not in (dest/'core.html').read_text()
           assert 'qq-webgpu-test1' in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.19.1-test.4";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.19.1-test.4";' in (dest/'coi-serviceworker.js').read_text()
+          assert 'const CLIENT_VERSION="1.19.1-test.4.1";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.19.1-test.4.1";' in (dest/'coi-serviceworker.js').read_text()
           assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           print('PASS sync and review fixes; QQ compatibility retained; formal unchanged')
           PY
