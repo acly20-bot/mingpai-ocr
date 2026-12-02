@@ -707,6 +707,56 @@ jobs:
           print('PASS single-thread probe; QQ compatibility retained; formal unchanged')
           PY
 
+      - name: Publish shared r15 field corrections without app version change
+        run: |
+          python - <<'PY'
+          import json,re
+          from pathlib import Path
+          root=Path('app')
+          dest=root/'test-photoquality'
+          p=root/'recognition-rules-v1184.json'
+          pack=json.loads(p.read_text())
+          assert pack['rulesVersion']=='v1.18.4-20261127-r14' and len(pack['rules'])==94
+          rules=[
+            dict(id='user-20261202-mr508',priority=16100,match=dict(containsAll=['MR-508','美瑞华']),set=dict(name='输液泵',manufacturer='珠海市美瑞华医用科技有限公司',model='MR-508'),extract=dict(codeRegex=r'(?:产品编号|品编号|出厂编号|序列号|(?<![A-Za-z])SN)\s*[:：]?\s*(\d{9})(?!\d)',codeFlags='i'),stop=True,note='残缺字段造商、品编号；只提取明确九位编号，不固定样本编号'),
+            dict(id='user-20261202-carescape-r860',priority=16100,match=dict(regex=r'CARESCAPE\s*R860',containsAny=['Datex-Ohmeda','Dotex-Ohmedo','德思欧美达']),set=dict(name='呼吸机',manufacturer='Datex-Ohmeda,Inc.',model='CARESCAPE R860'),extract=dict(codeRegex=r'(?:\bSN\s*[:：]?\s*|\(21\)\s*)([A-Z]{3,5}\d{4,10})(?![A-Z0-9])',codeFlags='i'),stop=True,note='SN/UDI优先，不取REF或代理人'),
+            dict(id='user-20261202-mindray-sv600',priority=16100,match=dict(containsAll=['SV600'],containsAny=['mindray','MINDRAY','Mindray','迈瑞']),set=dict(name='呼吸机',manufacturer='深圳迈瑞生物医疗电子股份有限公司',model='SV600'),stop=True,note='品牌与型号共同确认厂家'),
+            dict(id='user-20261202-aviator-incubator',priority=16100,match=dict(containsAll=['Aviator'],containsAny=['转运培养箱','Transport Incubator']),set=dict(name='婴儿培养箱'),stop=True,note='标准名称统一；不强制修改型号及厂家'),
+            dict(id='user-20261202-fabian-hfo',priority=16100,match=dict(regex=r'FABIAN\s*HFO',containsAny=['Acutronic','ACUTRONIC']),set=dict(name='呼吸机',manufacturer='Acutronic Medical Systems AG',model='FABIAN HFO'),stop=True,note='注册人字段残缺时不取代理人'),
+            dict(id='user-20261202-leoni-plus',priority=16100,match=dict(containsAny=['Löwenstein','LOWENSTEINI','LOWENSTEIN','LÖWENSTEIN'],regex=r'(?:leoni[\s.]*plus|[.]?plus\s+leoni)'),set=dict(name='呼吸机',model='leoni plus'),stop=True,note='兼容plus与leoni跨行顺序；厂家按现有规则'),
+          ]
+          samples=[
+            '造商：珠海市美瑞华医用科技有限公司\n型号：\nMR-508\n品编号：\n250900381 生产日期：\n源：100V-240V~',
+            'CARESCAPER860\nDotex-Ohmedo,Inc.德思欧美达公司\nREF\n1506-8600-000\nSN\nCBRZ40009\n(21)CBRZ40009(11)200520',
+            'mindray\n型号、规格：SV600\nAA6-21014709',
+            '产品名称：转运培养箱Transport Incubator\n产品型号：Aviator,A750i',
+            'ACUTRONIC\n型：FABIANHFO\n注人名称：Acutronic Medical Systems AG',
+            '.plus\nleoni\nLOWENSTEINI\nLöwenstein Medical GmbH & Co. KG',
+          ]
+          def matches(rule,sample):
+              m=rule['match']
+              return all(x.lower() in sample.lower() for x in m.get('containsAll',[])) and (not m.get('containsAny') or any(x.lower() in sample.lower() for x in m['containsAny'])) and (not m.get('regex') or re.search(m['regex'],sample,re.I))
+          for rule,sample in zip(rules,samples):
+              assert matches(rule,sample),rule['id']
+          assert re.search(rules[0]['extract']['codeRegex'],samples[0],re.I).group(1)=='250900381'
+          assert re.search(rules[1]['extract']['codeRegex'],samples[1],re.I).group(1)=='CBRZ40009'
+          assert not re.search(rules[0]['extract']['codeRegex'],'100V-240V',re.I)
+          assert not re.search(rules[1]['extract']['codeRegex'],'REF\n1506-8600-000',re.I)
+          # Validate JS-compatible syntax separately in Node.
+          import subprocess
+          patterns=[v for r in rules for v in (r['match'].get('regex'),r.get('extract',{}).get('codeRegex')) if v]
+          subprocess.run(['node','-e','for(const p of JSON.parse(process.argv[1]))new RegExp(p,"i")',json.dumps(patterns)],check=True)
+          pack['rules']=rules+pack['rules']
+          pack['rulesVersion']='v1.18.4-20261202-r15'
+          pack['updatedAt']='2026-12-02'
+          assert len(pack['rules'])==100 and len({x['id'] for x in pack['rules']})==100
+          payload=json.dumps(pack,ensure_ascii=False,indent=2)+'\n'
+          for folder in (root,dest):
+              (folder/'recognition-rules-v1184.json').write_text(payload,encoding='utf-8')
+          assert p.read_bytes()==(dest/p.name).read_bytes()
+          print('PASS r15 six focused rules; app versions unchanged')
+          PY
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
