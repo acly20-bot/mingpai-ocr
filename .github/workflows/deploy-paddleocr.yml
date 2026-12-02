@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.0 formal and v1.19.1 test.4.1)
+name: Deploy Mingpai OCR (v1.19.0 formal and v1.19.1 test.4.2)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -683,10 +683,10 @@ jobs:
           dest=root/'test-photoquality'
           stable={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           old='index-B81hyAdU-v1190-cloud-test6.1.js'
-          new='index-B81hyAdU-v1191-fixes-test4.1.js'
+          new='index-B81hyAdU-v1191-date-test4.2.js'
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
-              s=p.read_text().replace(old,new).replace('1.19.1-test.1-qqgpu-r1','1.19.1-test.4.1-fixes-r41').replace('1.19.1-test.1','1.19.1-test.4.1').replace('mingpai-shell-v1191-test1-qqgpu-r1','mingpai-shell-v1191-test41-fixes-r41').replace('QQ WebGPU专项测试版','同步及审核修复测试版')
+              s=p.read_text().replace(old,new).replace('1.19.1-test.1-qqgpu-r1','1.19.1-test.4.2-date-r42').replace('1.19.1-test.1','1.19.1-test.4.2').replace('mingpai-shell-v1191-test1-qqgpu-r1','mingpai-shell-v1191-test42-date-r42').replace('QQ WebGPU专项测试版','日期导出及键盘适配测试版')
               p.write_text(s,encoding='utf-8')
               for i,code in enumerate([s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)):
                   if code.strip():
@@ -696,15 +696,48 @@ jobs:
           p=dest/'version-v118-test.json'
           m=json.loads(p.read_text())
           assert m['mainJs']==old
-          m.update(version='1.19.1-test.4.1',mainJs=new,runtimeFiles=[new],publishedAt='2026-12-02')
+          m.update(version='1.19.1-test.4.2',mainJs=new,runtimeFiles=[new],publishedAt='2026-12-02')
           p.write_text(json.dumps(m,ensure_ascii=False,indent=2)+chr(10),encoding='utf-8')
           assert new in (dest/'core.html').read_text()
           assert old not in (dest/'core.html').read_text()
           assert 'qq-webgpu-test1' in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.19.1-test.4.1";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.19.1-test.4.1";' in (dest/'coi-serviceworker.js').read_text()
+          assert 'const CLIENT_VERSION="1.19.1-test.4.2";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.19.1-test.4.2";' in (dest/'coi-serviceworker.js').read_text()
           assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           print('PASS sync and review fixes; QQ compatibility retained; formal unchanged')
+          PY
+
+      - name: Connect local date filtering on test route only
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re,subprocess,hashlib
+          root=Path('app')
+          dest=root/'test-photoquality'
+          stable={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          p=dest/'index.html'
+          s=p.read_text()
+          old="""                const originalRows=(await allRecords()).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+                if(!originalRows.length){alert('当前没有可导出的本地记录。');return}"""
+          new="""                const chooseDates=d.defaultView?.mingpaiChooseExportDatesV11942,filterDates=d.defaultView?.mingpaiFilterExportDatesV11942;
+                if(typeof chooseDates!=='function'||typeof filterDates!=='function')throw new Error('日期筛选模块未加载，请刷新网页后重试');
+                const range=await chooseDates(false);
+                if(!range)return;
+                const originalRows=filterDates((await allRecords()).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)),range);
+                if(!originalRows.length){alert('当前日期范围内没有可导出的本地记录。');return}"""
+          # The template's embedded script indentation is two spaces less than
+          # the workflow source; use an exact whitespace-independent anchor.
+          pattern=r"(?m)^([ \t]*)const originalRows=\(await allRecords\(\)\)\.sort\(\(a,b\)=>\(a\.createdAt\|\|0\)-\(b\.createdAt\|\|0\)\);\n[ \t]*if\(!originalRows\.length\)\{alert\('当前没有可导出的本地记录。'\);return\}"
+          s,n=re.subn(pattern,lambda m:'\n'.join(m.group(1)+line.strip() for line in new.splitlines()),s)
+          assert n==1,'local export anchor missing'
+          p.write_text(s,encoding='utf-8')
+          for i,code in enumerate(re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)):
+              if code.strip():
+                  f=Path('/tmp')/('date42-shell-'+str(i)+'.js')
+                  f.write_text(code)
+                  subprocess.run(['node','--check',str(f)],check=True)
+          assert stable=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          print('PASS local date selection before LIMS export; formal unchanged')
           PY
 
       - name: Publish shared r15 field corrections without app version change
