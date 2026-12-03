@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.5.2)
+name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.5.3)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -850,16 +850,16 @@ jobs:
           print('PASS v1.19.1 formal from verified candidate; test route unchanged')
           PY
 
-      - name: Connect COS-backed v1.20.0-test.5.2 on test route only
+      - name: Connect COS-backed v1.20.0-test.5.3 on test route only
         run: |
           set -euo pipefail
           node --test tools/multiphoto/merge.test.mjs
           input="$(mktemp --suffix=.mjs)"
           trap 'rm -f "$input"' EXIT
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test52.js' \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test53.js' \
             -o "$input"
-          echo "4b91dc6c7e50b9651ce977738d557fc41b8fab8d3a2a3f566b4e718a8a448648  $input" | sha256sum -c -
+          echo "76ae1086559e7fbc252a5d47f7f2bd28041d65c8e30ce6fff3390427fe97455f  $input" | sha256sum -c -
           node --check "$input"
           python - <<'PY'
           import hashlib,json,re,subprocess,tempfile
@@ -869,8 +869,8 @@ jobs:
           baseline={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
           assert json.loads(baseline['version-v118-test.json'])['version']=='1.19.1'
           old='index-B81hyAdU-v1191-date-test4.2.4-unified.js'
-          new='index-v1200-multiphoto-test52.js'
-          version='1.20.0-test.5.2'
+          new='index-v1200-multiphoto-test53.js'
+          version='1.20.0-test.5.3'
           def once(s,a,b):
               assert s.count(a)==1,(a[:100],s.count(a))
               return s.replace(a,b,1)
@@ -880,7 +880,7 @@ jobs:
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
               s=p.read_text()
-              s=s.replace(old,new).replace('1.19.1-test.4.2.4-date-r424-unified',version+'-camera-r1').replace('1.19.1-test.4.2.4',version).replace('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1200-test52-camera-r1').replace('统一图片及键盘恢复测试版','补拍简化及自动适配测试版')
+              s=s.replace(old,new).replace('1.19.1-test.4.2.4-date-r424-unified',version+'-merge-r1').replace('1.19.1-test.4.2.4',version).replace('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1200-test53-merge-r1').replace('统一图片及键盘恢复测试版','补拍编号及原文合并测试版')
               if name=='core.html':
                   s=once(s,"    p.textContent='资源：主程序未加载';\n    p.className='pill mini-net netbad';\n    var s=document.getElementById('progress');\n    if(s) s.textContent='主程序未能从腾讯云 COS 加载。请截图此页面继续排查。';","    if(window.__mingpaiMainDatabaseReadyV120)return;\n    var s=document.getElementById('progress');\n    if(s) s.textContent='首次加载较慢，正在继续加载主程序……';")
                   s=once(s,'        el.onload=()=>resolve(true);',"        el.onload=()=>{const retry=document.getElementById('v11845LoadRetry');if(retry)retry.remove();const p=document.getElementById('progress');if(p&&/^(首次加载较慢|主程序暂时无法加载)/.test(p.textContent||''))p.textContent='主程序已载入，正在初始化……';resolve(true)};")
@@ -913,7 +913,7 @@ jobs:
                   t=once(t,'    doc=next;armed=false;','    doc=next;armed=false;unwinding=false;')
                   s=s[:a]+t+s[b:]
                   # Do not background-prefetch the exact runtime already initialized in this tab.
-                  s=once(s,"const previously=localStorage.getItem('mingpai-photoquality-manifest-version');","const previously=localStorage.getItem('mingpai-photoquality-manifest-version');\n  try{const frame=document.getElementById('app');if(ver==='1.20.0-test.5.2'&&frame?.contentWindow?.__mingpaiMainDatabaseReadyV120&&frame.contentDocument?.querySelector('script[data-mingpai-main]')?.src.includes(main)){localStorage.setItem('mingpai-photoquality-manifest-version',ver);return}}catch{}")
+                  s=once(s,"const previously=localStorage.getItem('mingpai-photoquality-manifest-version');","const previously=localStorage.getItem('mingpai-photoquality-manifest-version');\n  try{const frame=document.getElementById('app');if(ver==='1.20.0-test.5.3'&&frame?.contentWindow?.__mingpaiMainDatabaseReadyV120&&frame.contentDocument?.querySelector('script[data-mingpai-main]')?.src.includes(main)){localStorage.setItem('mingpai-photoquality-manifest-version',ver);return}}catch{}")
               p.write_text(s,encoding='utf-8')
               scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
               for js in scripts:
@@ -925,9 +925,9 @@ jobs:
           manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
           assert baseline=={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
           assert 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'+new in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.20.0-test.5.2";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.20.0-test.5.2";' in (dest/'coi-serviceworker.js').read_text()
-          print('PASS exact COS runtime digest; test52 loader and modal changes; formal files unchanged')
+          assert 'const CLIENT_VERSION="1.20.0-test.5.3";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.20.0-test.5.3";' in (dest/'coi-serviceworker.js').read_text()
+          print('PASS exact COS runtime digest; test53 loader and modal changes; formal files unchanged')
           PY
 
       - name: Apply responsive presentation on test route only
@@ -941,7 +941,7 @@ jobs:
           p=dest/'core.html'
           s=p.read_text()
           css=r"""
-          /* v1.20.0-test.5.2: presentation only. Preserve page zoom and native input behavior. */
+          /* v1.20.0-test.5.3: presentation only. Preserve page zoom and native input behavior. */
           html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
           @media(max-width:700px){
             html{--mp-ui:clamp(12px,3.55vw,15px);--mp-small:clamp(11px,3vw,13px);--mp-title:clamp(13px,3.85vw,17px);--mp-gap:clamp(3px,1.15vw,6px);--mp-pad:clamp(4px,1.55vw,8px)}
@@ -1064,14 +1064,26 @@ jobs:
             html body #fieldRecords #recordList article.card .v119-date-maker{grid-template-columns:minmax(0,1fr)!important}
             html body #fieldRecords #recordList article.card .v119-date-maker>.v119-date-group{grid-template-columns:minmax(120px,2fr) minmax(58px,1fr)!important}
           }
+          /* Restore formal card alignment and sync status, keep narrow-screen date protection. */
+          @media(max-width:700px){
+            html body #fieldRecords #recordList article.card .card-status-stack .sync-mini{font-size:10.5px!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:keep-all!important;max-width:none!important;flex-shrink:0!important;text-align:right!important}
+          }
+          @media(min-width:371px) and (max-width:700px){
+            html body #fieldRecords #recordList article.card .v119-date-maker{display:contents!important}
+            html body #fieldRecords #recordList article.card .grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+            html body #fieldRecords #recordList article.card .v119-date-maker>.v119-date-group{grid-template-columns:minmax(0,1fr) minmax(56px,36%)!important;gap:4px!important}
+          }
+          @media(max-width:370px){
+            html body #fieldRecords #recordList article.card .card-status-stack .sync-mini{max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}
+          }
           """
           assert s.count('</head>')==1
-          assert 'id="mp-responsive-v12052"' not in s
-          p.write_text(s.replace('</head>','<style id="mp-responsive-v12052">\n'+css+'\n</style>\n</head>'),encoding='utf-8')
+          assert 'id="mp-responsive-v12053"' not in s
+          p.write_text(s.replace('</head>','<style id="mp-responsive-v12053">\n'+css+'\n</style>\n</head>'),encoding='utf-8')
           m=json.loads((dest/'version-v118-test.json').read_text())
-          assert m['version']=='1.20.0-test.5.2' and m['mainJs']=='index-v1200-multiphoto-test52.js'
+          assert m['version']=='1.20.0-test.5.3' and m['mainJs']=='index-v1200-multiphoto-test53.js'
           assert before=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
-          print('PASS test-only responsive CSS, verified test52 runtime and unchanged formal release')
+          print('PASS test-only responsive CSS, verified test53 runtime and unchanged formal release')
           PY
 
       - name: Upload verified site
