@@ -1,24 +1,19 @@
-# 铭牌识别｜当前发布状态（2026-12-01）
+# 铭牌识别｜v1.20.0
 
-- 正式稳定版 **v1.19.0**：https://acly20-bot.github.io/mingpai-ocr/
-- 唯一测试版 **v1.19.0-test.6.1**：https://acly20-bot.github.io/mingpai-ocr/test-photoquality/
-- 用户已完成 test.6.1 全部验收及正式路径最终回归，均正常。
-- 正式发布提交：`2cfd4e8fd30c7fb9485d502dd72da10fdaff1c72`；[Actions 成功记录](https://github.com/acly20-bot/mingpai-ocr/actions/runs/46475543545)。
-- 稳定发布配置快照：[`release-baseline/v1190-verified`](https://github.com/acly20-bot/mingpai-ocr/tree/release-baseline/v1190-verified)。该分支保存已验收发布工作流，不是独立完整 Pages 文件树；构建仍依赖固定的 v1.18.6 完整基线。
+- [正式入口](https://acly20-bot.github.io/mingpai-ocr/)和[测试入口](https://acly20-bot.github.io/mingpai-ocr/test-photoquality/)均为 **v1.20.0**，使用同一个已验收的补拍主程序。
+- 发布提交：`80d220c1712a38962daee995991741d04706d833`；[GitHub Actions #404](https://github.com/acly20-bot/mingpai-ocr/actions/runs/47150474669)。
+- 拍照和快速审核均可补拍，每条记录一张主图和一张补图。单图识别保留；多图合并时保护手动修改，支持分段长编号及合并 OCR 原文。队列统计统一单行显示为“识别中0/等待0”。
+- 补拍专项已通过手机验收；三星 Z Flip4 的识别异常暂未解决。
 
-## 当前部署资源
-- COS 正式及测试共用：`index-B81hyAdU-v1190-cloud-test6.1.js`；不得因文件名包含 test 而删除。
-- 普通浏览器延迟加载导出模块：`lims-export-v1190-test4.1.js`，保持不压缩。
-- SCF sync：v5.2.0-v119-test61；export：v1.1.0-v119-test61。兼容旧版接口。
-- 微信新版 Excel 在服务端执行 DEFLATE 压缩，不在网页启动、识别及审核过程中增加压缩计算。
-- 共享识别规则 r14，94 条；识别规则修复独立发布，不改变应用版本号。
+## 部署资源
 
-## 已验收功能
-设备属性知识库、检定组/强检/证书模板、组别筛选、顶部与设备卡片优化、快速审核与翻页、重拍照与重识别、飞书新增字段同步、新版三工作表 Excel、LIMS 导入、微信云端压缩导出。保留原本地记录、离线识别、批量队列、温湿度及历史记录兼容。
+- GitHub Pages 发布入口、Service Worker、版本配置和共享识别规则 r15（100 条）。[发布工作流](.github/workflows/deploy-paddleocr.yml)从固定的完整基线 `4a1a352501a22b1eabfae5363297a6a5b08d353c` 构建。
+- 腾讯云 COS 主程序：`assets/index-v1200-multiphoto-test53.js`（文件名虽含 test，正式版也用它）；SHA-256：`76ae1086559e7fbc252a5d47f7f2bd28041d65c8e30ce6fff3390427fe97455f`。保留共享 OCR 模型、WASM、运行库和 Worker。
+- 普通浏览器导出保留 COS 模块 `assets/lims-export-v1190-test4.1.js`。飞书 SCF 未随本次发版更新：sync `v5.2.0-v119-test61`，export `v1.1.1-v1191-test42`。
+- 主图、补图与未确认记录按原流程保存在当前浏览器；版本升级无需清除浏览器数据。
 
-## 发布和回滚
-- 当前工作流：[`deploy-paddleocr.yml`](.github/workflows/deploy-paddleocr.yml)，从固定完整基线 `4a1a352501a22b1eabfae5363297a6a5b08d353c` 构建并应用已验收补丁。
-- v1.18.7 回滚发布配置提交：`3c73e995166f6c6f48ba435009217346bf7de2ee`（正式 v1.18.7 + 测试 test.6.1）。保留 `index-B81hyAdU-v1187-photoquality-test4-queuefix.js`。
-- test.5.3 回滚主程序暂保留，及旧 SCF 源码备份；公共 OCR 资源不删除。
-- 后续功能或性能变更先在唯一测试路径验收，再合入正式；不得清除用户 IndexedDB 数据。
-- Edge 偶发静态预览接受手动刷新；旧版兼容事项不因本次发布自动视为修复。
+## 回滚和维护
+
+- 上一稳定正式版 v1.19.1：配置提交 `bc89161f07318f732abfd7bd77dc8896feb51f2a`，保留 COS `assets/index-B81hyAdU-v1191-date-test4.2.4-unified.js`。
+- 保留 v1.19.0 和 v1.18.7 的已有回滚资源、SCF 备份和固定构建基线。
+- `tools/multiphoto/merge.test.mjs` 和 `merge.mjs` 供当前发布工作流做回归检查。旧 test.2 打包源码保存在 `test/v1.20.0-test.2-cos`，不再留在 main。
