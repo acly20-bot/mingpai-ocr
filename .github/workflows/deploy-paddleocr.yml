@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.4)
+name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.5)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -850,7 +850,7 @@ jobs:
           print('PASS v1.19.1 formal from verified candidate; test route unchanged')
           PY
 
-      - name: Connect COS-backed v1.20.0-test.4 on test route only
+      - name: Connect COS-backed v1.20.0-test.5 on test route only
         run: |
           set -euo pipefail
           node --test tools/multiphoto/merge.test.mjs
@@ -870,7 +870,7 @@ jobs:
           assert json.loads(baseline['version-v118-test.json'])['version']=='1.19.1'
           old='index-B81hyAdU-v1191-date-test4.2.4-unified.js'
           new='index-v1200-multiphoto-test4.js'
-          version='1.20.0-test.4'
+          version='1.20.0-test.5'
           def once(s,a,b):
               assert s.count(a)==1,(a[:100],s.count(a))
               return s.replace(a,b,1)
@@ -880,7 +880,7 @@ jobs:
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
               s=p.read_text()
-              s=s.replace(old,new).replace('1.19.1-test.4.2.4-date-r424-unified',version+'-multiphoto-cos-r4').replace('1.19.1-test.4.2.4',version).replace('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1200-test4-multiphoto-cos-r4').replace('统一图片及键盘恢复测试版','多图补拍性能优化测试版')
+              s=s.replace(old,new).replace('1.19.1-test.4.2.4-date-r424-unified',version+'-layout-r1').replace('1.19.1-test.4.2.4',version).replace('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1200-test5-layout-r1').replace('统一图片及键盘恢复测试版','全局界面自适应测试版')
               if name=='core.html':
                   s=once(s,"    p.textContent='资源：主程序未加载';\n    p.className='pill mini-net netbad';\n    var s=document.getElementById('progress');\n    if(s) s.textContent='主程序未能从腾讯云 COS 加载。请截图此页面继续排查。';","    if(window.__mingpaiMainDatabaseReadyV120)return;\n    var s=document.getElementById('progress');\n    if(s) s.textContent='首次加载较慢，正在继续加载主程序……';")
                   s=once(s,'        el.onload=()=>resolve(true);',"        el.onload=()=>{const retry=document.getElementById('v11845LoadRetry');if(retry)retry.remove();const p=document.getElementById('progress');if(p&&/^(首次加载较慢|主程序暂时无法加载)/.test(p.textContent||''))p.textContent='主程序已载入，正在初始化……';resolve(true)};")
@@ -913,7 +913,7 @@ jobs:
                   t=once(t,'    doc=next;armed=false;','    doc=next;armed=false;unwinding=false;')
                   s=s[:a]+t+s[b:]
                   # Do not background-prefetch the exact runtime already initialized in this tab.
-                  s=once(s,"const previously=localStorage.getItem('mingpai-photoquality-manifest-version');","const previously=localStorage.getItem('mingpai-photoquality-manifest-version');\n  try{const frame=document.getElementById('app');if(ver==='1.20.0-test.4'&&frame?.contentWindow?.__mingpaiMainDatabaseReadyV120&&frame.contentDocument?.querySelector('script[data-mingpai-main]')?.src.includes(main)){localStorage.setItem('mingpai-photoquality-manifest-version',ver);return}}catch{}")
+                  s=once(s,"const previously=localStorage.getItem('mingpai-photoquality-manifest-version');","const previously=localStorage.getItem('mingpai-photoquality-manifest-version');\n  try{const frame=document.getElementById('app');if(ver==='1.20.0-test.5'&&frame?.contentWindow?.__mingpaiMainDatabaseReadyV120&&frame.contentDocument?.querySelector('script[data-mingpai-main]')?.src.includes(main)){localStorage.setItem('mingpai-photoquality-manifest-version',ver);return}}catch{}")
               p.write_text(s,encoding='utf-8')
               scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
               for js in scripts:
@@ -925,9 +925,116 @@ jobs:
           manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
           assert baseline=={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
           assert 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'+new in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.20.0-test.4";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.20.0-test.4";' in (dest/'coi-serviceworker.js').read_text()
+          assert 'const CLIENT_VERSION="1.20.0-test.5";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.20.0-test.5";' in (dest/'coi-serviceworker.js').read_text()
           print('PASS exact COS runtime digest; test4 loader and modal changes; formal files unchanged')
+          PY
+
+      - name: Apply responsive presentation on test route only
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json
+          root=Path('app')
+          dest=root/'test-photoquality'
+          before={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          p=dest/'core.html'
+          s=p.read_text()
+          css=r"""
+          /* v1.20.0-test.5: presentation only. Preserve page zoom and native input behavior. */
+          html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+          @media(max-width:700px){
+            html{--mp-ui:clamp(12px,3.55vw,15px);--mp-small:clamp(11px,3vw,13px);--mp-title:clamp(13px,3.85vw,17px);--mp-gap:clamp(3px,1.15vw,6px);--mp-pad:clamp(4px,1.55vw,8px)}
+            html body{font-size:var(--mp-ui)!important;line-height:1.4}
+            html body input,html body select,html body textarea,html body button{box-sizing:border-box;max-width:100%;font-family:inherit}
+            html body .wrap{width:100%;min-width:0;padding-inline:var(--mp-pad)!important}
+            html body #fieldWork,html body #fieldStats,html body #fieldRecords{min-width:0;max-width:100%;padding:var(--mp-pad)!important}
+            html body .brand-inner{display:flex!important;gap:var(--mp-gap)!important;align-items:center!important;min-width:0}
+            html body .brand-inner .brand-mark{flex:0 0 auto!important;width:clamp(24px,7.5vw,38px)!important;margin:0!important}
+            html body .brand-inner h1{font-size:var(--mp-title)!important;min-width:0;line-height:1.15!important;white-space:normal!important;overflow-wrap:anywhere}
+            html body .brand-inner .field-date-chip{font-size:var(--mp-small)!important;margin-right:0!important;flex-shrink:0!important}
+            html body .brand-inner .field-weather-wrap{flex-shrink:0!important;min-width:0!important;gap:2px!important}
+            html body .brand-inner .weather-inline{font-size:var(--mp-small)!important;min-width:0!important}
+            html body .brand-inner .weather-inline input{font-size:var(--mp-small)!important;width:clamp(30px,8vw,39px)!important}
+            html body .brand-inner .field-settings-btn{min-width:28px!important;flex:0 0 auto!important;font-size:clamp(18px,5vw,23px)!important;padding:2px!important}
+            html body #fieldWork>.row:first-of-type{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)!important;gap:var(--mp-gap)!important}
+            html body #fieldWork .field-work-right{grid-template-columns:minmax(0,1fr) minmax(0,0.66fr)!important;gap:var(--mp-gap)!important}
+            html body #fieldWork .field{min-width:0!important}
+            html body #fieldWork label,html body #fieldRecords label{font-size:var(--mp-small)!important}
+            html body #fieldWork .field input,html body #fieldRecords input:not([type=checkbox]),html body #fieldRecords select{min-width:0!important;font-size:var(--mp-ui)!important;padding-inline:clamp(3px,1.3vw,7px)!important}
+            html body #fieldWork .primary-actions{grid-template-columns:minmax(0,1.1fr) minmax(0,1.12fr) minmax(0,.82fr)!important;gap:var(--mp-gap)!important}
+            html body #fieldWork .primary-actions .btn{font-size:var(--mp-ui)!important;padding:6px 2px!important;min-height:38px!important;white-space:normal!important;overflow-wrap:anywhere}
+            html body #fieldStats .topstat{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:var(--mp-gap)!important}
+            html body #fieldStats .pill,html body #fieldStats .retry-failed-all{font-size:var(--mp-small)!important;min-width:0!important;min-height:26px!important;padding:3px 2px!important;white-space:normal!important;overflow-wrap:anywhere!important;line-height:1.15!important}
+            html body #fieldRecords .field-head{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto!important;gap:var(--mp-gap)!important;align-items:center!important}
+            html body #fieldRecords .field-head h2{font-size:clamp(15px,4.8vw,21px)!important;line-height:1.2!important}
+            html body #fieldRecords .field-head .field-network{min-width:0!important;white-space:normal!important}
+            html body #fieldRecords .field-head #networkPill{font-size:var(--mp-small)!important;min-width:0;white-space:normal!important;overflow-wrap:anywhere!important;padding:3px 4px!important}
+            html body #fieldRecords .field-head .toolbar-download{margin:0!important;gap:var(--mp-gap)!important;min-width:0!important}
+            html body #fieldRecords .field-head .toolbar-download .btn{font-size:var(--mp-ui)!important;padding:5px clamp(3px,1.35vw,7px)!important;margin:0!important;min-height:36px!important;white-space:nowrap!important}
+            html body #fieldRecords .field-record-tools{grid-template-columns:auto minmax(0,0.8fr) auto minmax(0,1.2fr)!important;gap:var(--mp-gap)!important;padding:4px!important;min-width:0}
+            html body #fieldRecords .field-record-tools .tool-label{font-size:var(--mp-small)!important}
+            html body #fieldRecords .field-record-tools select,html body #fieldRecords .field-record-tools input{width:100%!important;min-width:0!important;font-size:var(--mp-ui)!important}
+            html body #fieldRecords .field-bulk .bulkbar{gap:var(--mp-gap)!important;flex-wrap:wrap!important}
+            html body #fieldRecords .field-bulk .btn{flex:1 1 auto!important;min-width:0!important;min-height:34px!important;font-size:var(--mp-small)!important;padding:5px 3px!important;white-space:nowrap!important}
+            html body #fieldRecords .pages{gap:var(--mp-gap)!important;min-width:0}
+            html body #fieldRecords .pages .btn{min-width:0!important;font-size:var(--mp-ui)!important;padding:5px!important}
+            html body #fieldRecords .pages span{font-size:var(--mp-small)!important;white-space:normal!important;min-width:0;text-align:center}
+            html body #fieldRecords #recordList article.card{min-width:0;max-width:100%;padding:var(--mp-pad)!important}
+            html body #fieldRecords #recordList article.card .cardhead{grid-template-columns:minmax(36px,13%) minmax(38px,16%) minmax(0,1fr) minmax(76px,26%)!important;gap:var(--mp-gap)!important}
+            html body #fieldRecords #recordList article.card .cardhead .thumb{max-width:100%!important;min-width:0!important;aspect-ratio:1}
+            html body #fieldRecords #recordList article.card .v119-choice .selectbox{font-size:var(--mp-small)!important;gap:2px!important}
+            html body #fieldRecords #recordList article.card .v119-choice input[type=checkbox]{width:clamp(15px,4.4vw,20px)!important;height:clamp(15px,4.4vw,20px)!important;margin:0!important;flex-shrink:0}
+            html body #fieldRecords #recordList article.card .cardtitle{min-width:0!important}
+            html body #fieldRecords #recordList article.card .v119-name{font-size:var(--mp-ui)!important;overflow-wrap:anywhere!important}
+            html body #fieldRecords #recordList article.card .card-status-stack{min-width:0!important}
+            html body #fieldRecords #recordList article.card .card-status-stack .badge,html body #fieldRecords #recordList article.card .card-status-stack .sync-mini,html body #fieldRecords #recordList article.card .v119-operator-row{font-size:var(--mp-small)!important}
+            html body #fieldRecords #recordList article.card .card-status-stack .sync-mini{max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}
+            html body #fieldRecords #recordList article.card .v119-operator-row{gap:2px!important;min-width:0!important;width:100%}
+            html body #fieldRecords #recordList article.card .v119-operator{min-width:0!important;width:clamp(30px,10vw,48px)!important;padding:2px!important;font-size:var(--mp-small)!important}
+            html body #fieldRecords #recordList article.card .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--mp-gap)!important}
+            html body #fieldRecords #recordList article.card .grid>div{min-width:0!important}
+            html body #fieldRecords #recordList article.card .v119-date-maker{grid-column:1/-1!important;grid-template-columns:minmax(0,1.12fr) minmax(0,.62fr) minmax(0,1.28fr)!important;gap:var(--mp-gap)!important}
+            html body #fieldRecords #recordList article.card .v119-date-group{min-width:0!important}
+            html body #fieldRecords #recordList article.card .v119-date-maker input[type=date]{font-size:var(--mp-small)!important;padding-inline:2px!important;min-width:0!important}
+            html body #fieldRecords #recordList article.card .v119-group-field select{font-size:var(--mp-small)!important;padding-inline:2px!important}
+            html body #fieldRecords #recordList article.card .controls .btn{min-width:0!important;font-size:var(--mp-ui)!important;padding-inline:4px!important}
+            html body #advancedSettings{max-width:100%;box-sizing:border-box}
+            html body #advancedSettings .field{min-width:0!important}
+            html body #advancedSettings .row{gap:var(--mp-gap)!important}
+            html body #advancedSettings input,html body #advancedSettings select,html body #advancedSettings button{font-size:var(--mp-ui)!important}
+            html body #advancedSettings .controls button{white-space:normal;overflow-wrap:anywhere;min-width:0!important}
+            html body #mobileDock{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+            html body #mobileDock .dock-btn{min-width:0!important;font-size:var(--mp-small)!important;white-space:nowrap!important}
+            html body #mobileDock .dock-camera-ring{width:clamp(44px,13vw,54px)!important;height:clamp(44px,13vw,54px)!important}
+            html body #cropModal .cropbox{box-sizing:border-box;max-width:100%!important}
+            html body #cropModal .cropactions,html body #cropModal .crop-rotate-buttons{gap:var(--mp-gap)!important}
+            html body #cropModal .cropactions .btn,html body #cropModal .crop-rotate-buttons .btn{font-size:var(--mp-ui)!important;min-width:0!important;min-height:36px;padding:5px 3px!important;white-space:normal!important}
+            html body #mpCameraRearDialog button{font-size:var(--mp-ui)!important;min-height:38px}
+            html body #v155ImagePreview .qr-head{grid-template-columns:minmax(0,1fr) clamp(48px,15vw,65px) 28px 28px!important;gap:var(--mp-gap)!important}
+            html body #v155ImagePreview .qr-head textarea,html body #v155ImagePreview .qr-head select,html body #v155ImagePreview .qr-actions button,html body #v155ImagePreview .qr-menu button{font-size:var(--mp-ui)!important}
+            html body #v155ImagePreview .qr-foot input{font-size:clamp(14px,3.9vw,16px)!important;min-width:0!important}
+            html body #v155ImagePreview .qr-row{min-width:0;gap:var(--mp-gap)!important}
+            html body #v155ImagePreview .qr-actions{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:var(--mp-gap)!important}
+            html body #v155ImagePreview .qr-actions button{min-width:0!important;white-space:normal!important;padding-inline:2px!important}
+            html body #v155ImagePreview .mp-strip button{font-size:var(--mp-small)!important;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+            html body #v155ImagePreview .mp-info:not(:empty){font-size:var(--mp-small)!important;max-height:3.6em;overflow-y:auto;overscroll-behavior:contain}
+            html body #v155ImagePreview .mp-options{max-height:68px;overflow-y:auto;overscroll-behavior:contain}
+          }
+          @media(max-width:350px){
+            html body #fieldRecords .field-head{grid-template-columns:minmax(0,1fr) auto!important}
+            html body #fieldRecords .field-head .field-network{grid-column:1/-1;grid-row:2}
+            html body #fieldRecords .field-head .toolbar-download{grid-column:2;grid-row:1}
+            html body #fieldRecords #recordList article.card .v119-date-maker{grid-template-columns:minmax(104px,1fr) minmax(45px,.52fr) minmax(0,1fr)!important}
+          }
+          """
+          assert s.count('</head>')==1
+          assert 'id="mp-responsive-v1205"' not in s
+          p.write_text(s.replace('</head>','<style id="mp-responsive-v1205">\n'+css+'\n</style>\n</head>'),encoding='utf-8')
+          m=json.loads((dest/'version-v118-test.json').read_text())
+          assert m['version']=='1.20.0-test.5' and m['mainJs']=='index-v1200-multiphoto-test4.js'
+          assert before=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
+          print('PASS test-only responsive CSS, unchanged test4 runtime and formal release')
           PY
 
       - name: Upload verified site
