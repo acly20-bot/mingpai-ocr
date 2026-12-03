@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.1)
+name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.2)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -850,14 +850,14 @@ jobs:
           print('PASS v1.19.1 formal from verified candidate; test route unchanged')
           PY
 
-      - name: Build v1.20.0-test.1 supplemental photos on test route only
+      - name: Connect COS-backed v1.20.0-test.2 on test route only
         run: |
           set -euo pipefail
           node --test tools/multiphoto/merge.test.mjs
           input="$(mktemp)"
           trap 'rm -f "$input"' EXIT
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-B81hyAdU-v1191-date-test4.2.4-unified.js' \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test2.js' \
             -o "$input"
           python tools/multiphoto/build.py app "$input"
 
