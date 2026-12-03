@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.3)
+name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.4)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -850,16 +850,16 @@ jobs:
           print('PASS v1.19.1 formal from verified candidate; test route unchanged')
           PY
 
-      - name: Connect COS-backed v1.20.0-test.3 on test route only
+      - name: Connect COS-backed v1.20.0-test.4 on test route only
         run: |
           set -euo pipefail
           node --test tools/multiphoto/merge.test.mjs
           input="$(mktemp --suffix=.mjs)"
           trap 'rm -f "$input"' EXIT
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test3.js' \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test4.js' \
             -o "$input"
-          echo "0c02b50e8c4af432e82fc5d7b7742bd9b0337c0e03f250728cbc81a6423c86e5  $input" | sha256sum -c -
+          echo "68f5d919722bcd6e8ffab5f7da6b4af5c104685000ca7e6a04c638979e4655f0  $input" | sha256sum -c -
           node --check "$input"
           python - <<'PY'
           import hashlib,json,re,subprocess,tempfile
@@ -869,8 +869,8 @@ jobs:
           baseline={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
           assert json.loads(baseline['version-v118-test.json'])['version']=='1.19.1'
           old='index-B81hyAdU-v1191-date-test4.2.4-unified.js'
-          new='index-v1200-multiphoto-test3.js'
-          version='1.20.0-test.3'
+          new='index-v1200-multiphoto-test4.js'
+          version='1.20.0-test.4'
           def once(s,a,b):
               assert s.count(a)==1,(a[:100],s.count(a))
               return s.replace(a,b,1)
@@ -880,7 +880,7 @@ jobs:
           for name in ('index.html','core.html','coi-serviceworker.js'):
               p=dest/name
               s=p.read_text()
-              s=s.replace(old,new).replace('1.19.1-test.4.2.4-date-r424-unified',version+'-multiphoto-cos-r3').replace('1.19.1-test.4.2.4',version).replace('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1200-test3-multiphoto-cos-r3').replace('统一图片及键盘恢复测试版','多图补拍兼容测试版')
+              s=s.replace(old,new).replace('1.19.1-test.4.2.4-date-r424-unified',version+'-multiphoto-cos-r4').replace('1.19.1-test.4.2.4',version).replace('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1200-test4-multiphoto-cos-r4').replace('统一图片及键盘恢复测试版','多图补拍性能优化测试版')
               if name=='core.html':
                   s=once(s,"    p.textContent='资源：主程序未加载';\n    p.className='pill mini-net netbad';\n    var s=document.getElementById('progress');\n    if(s) s.textContent='主程序未能从腾讯云 COS 加载。请截图此页面继续排查。';","    if(window.__mingpaiMainDatabaseReadyV120)return;\n    var s=document.getElementById('progress');\n    if(s) s.textContent='首次加载较慢，正在继续加载主程序……';")
                   s=once(s,'        el.onload=()=>resolve(true);',"        el.onload=()=>{const retry=document.getElementById('v11845LoadRetry');if(retry)retry.remove();const p=document.getElementById('progress');if(p&&/^(首次加载较慢|主程序暂时无法加载)/.test(p.textContent||''))p.textContent='主程序已载入，正在初始化……';resolve(true)};")
@@ -903,9 +903,17 @@ jobs:
                   b=s.index('</script>',a)
                   t=s[a:b]
                   t=once(t,'    observer=new MutationObserver(schedule);\n    observer.observe(doc.body,{childList:true,subtree:true});',"    observer=new MutationObserver(records=>{if(records.some(r=>r.type==='childList'||r.target.id==='mpCameraRearDialog'))schedule()});\n    observer.observe(doc.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});")
+                  # Keep a programmatic modal-history pop from being interpreted
+                  # as a second Back, or pushing a new entry during its own unwind.
+                  t=once(t,'let armed=false,doc=null,observer=null,cropWatcher=null,syncTimer=0;','let armed=false,unwinding=false,doc=null,observer=null,cropWatcher=null,syncTimer=0;')
+                  t=once(t,'    if(!doc?.body)return;\n    const modal=findModal();','    if(!doc?.body||unwinding)return;\n    const modal=findModal();')
+                  t=once(t,'        history.pushState({...history.state,[marker]:true},\'\',location.href);','        if(!history.state?.[marker])history.pushState({...history.state,[marker]:true},\'\',location.href);')
+                  t=once(t,'      if(history.state?.[marker])history.back();','      if(history.state?.[marker]&&!history.state?.__mingpaiQuickReviewDepth11952){unwinding=true;try{history.back()}catch(e){unwinding=false;console.warn(e)}}')
+                  t=once(t,"  window.addEventListener('popstate',()=>{\n    if(!armed)return;","  window.addEventListener('popstate',()=>{\n    if(unwinding){unwinding=false;schedule();return}\n    if(!armed)return;")
+                  t=once(t,'    doc=next;armed=false;','    doc=next;armed=false;unwinding=false;')
                   s=s[:a]+t+s[b:]
                   # Do not background-prefetch the exact runtime already initialized in this tab.
-                  s=once(s,"const previously=localStorage.getItem('mingpai-photoquality-manifest-version');","const previously=localStorage.getItem('mingpai-photoquality-manifest-version');\n  try{const frame=document.getElementById('app');if(ver==='1.20.0-test.3'&&frame?.contentWindow?.__mingpaiMainDatabaseReadyV120&&frame.contentDocument?.querySelector('script[data-mingpai-main]')?.src.includes(main)){localStorage.setItem('mingpai-photoquality-manifest-version',ver);return}}catch{}")
+                  s=once(s,"const previously=localStorage.getItem('mingpai-photoquality-manifest-version');","const previously=localStorage.getItem('mingpai-photoquality-manifest-version');\n  try{const frame=document.getElementById('app');if(ver==='1.20.0-test.4'&&frame?.contentWindow?.__mingpaiMainDatabaseReadyV120&&frame.contentDocument?.querySelector('script[data-mingpai-main]')?.src.includes(main)){localStorage.setItem('mingpai-photoquality-manifest-version',ver);return}}catch{}")
               p.write_text(s,encoding='utf-8')
               scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
               for js in scripts:
@@ -917,9 +925,9 @@ jobs:
           manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
           assert baseline=={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
           assert 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'+new in (dest/'core.html').read_text()
-          assert 'const CLIENT_VERSION="1.20.0-test.3";' in (dest/'index.html').read_text()
-          assert 'const APP_VERSION="1.20.0-test.3";' in (dest/'coi-serviceworker.js').read_text()
-          print('PASS exact COS runtime digest; test3 loader and modal changes; formal files unchanged')
+          assert 'const CLIENT_VERSION="1.20.0-test.4";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.20.0-test.4";' in (dest/'coi-serviceworker.js').read_text()
+          print('PASS exact COS runtime digest; test4 loader and modal changes; formal files unchanged')
           PY
 
       - name: Upload verified site
