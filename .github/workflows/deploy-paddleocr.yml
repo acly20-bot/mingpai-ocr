@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.2)
+name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.3)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -850,16 +850,77 @@ jobs:
           print('PASS v1.19.1 formal from verified candidate; test route unchanged')
           PY
 
-      - name: Connect COS-backed v1.20.0-test.2 on test route only
+      - name: Connect COS-backed v1.20.0-test.3 on test route only
         run: |
           set -euo pipefail
           node --test tools/multiphoto/merge.test.mjs
-          input="$(mktemp)"
+          input="$(mktemp --suffix=.mjs)"
           trap 'rm -f "$input"' EXIT
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test2.js' \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test3.js' \
             -o "$input"
-          python tools/multiphoto/build.py app "$input"
+          echo "0c02b50e8c4af432e82fc5d7b7742bd9b0337c0e03f250728cbc81a6423c86e5  $input" | sha256sum -c -
+          node --check "$input"
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app')
+          dest=root/'test-photoquality'
+          baseline={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
+          assert json.loads(baseline['version-v118-test.json'])['version']=='1.19.1'
+          old='index-B81hyAdU-v1191-date-test4.2.4-unified.js'
+          new='index-v1200-multiphoto-test3.js'
+          version='1.20.0-test.3'
+          def once(s,a,b):
+              assert s.count(a)==1,(a[:100],s.count(a))
+              return s.replace(a,b,1)
+          manifest=dest/'version-v118-test.json'
+          m=json.loads(manifest.read_text())
+          assert m['mainJs']==old and m['version']=='1.19.1-test.4.2.4'
+          for name in ('index.html','core.html','coi-serviceworker.js'):
+              p=dest/name
+              s=p.read_text()
+              s=s.replace(old,new).replace('1.19.1-test.4.2.4-date-r424-unified',version+'-multiphoto-cos-r3').replace('1.19.1-test.4.2.4',version).replace('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1200-test3-multiphoto-cos-r3').replace('统一图片及键盘恢复测试版','多图补拍兼容测试版')
+              if name=='core.html':
+                  s=once(s,"    p.textContent='资源：主程序未加载';\n    p.className='pill mini-net netbad';\n    var s=document.getElementById('progress');\n    if(s) s.textContent='主程序未能从腾讯云 COS 加载。请截图此页面继续排查。';","    if(window.__mingpaiMainDatabaseReadyV120)return;\n    var s=document.getElementById('progress');\n    if(s) s.textContent='首次加载较慢，正在继续加载主程序……';")
+                  s=once(s,'        el.onload=()=>resolve(true);',"        el.onload=()=>{const retry=document.getElementById('v11845LoadRetry');if(retry)retry.remove();const p=document.getElementById('progress');if(p&&/^(首次加载较慢|主程序暂时无法加载)/.test(p.textContent||''))p.textContent='主程序已载入，正在初始化……';resolve(true)};")
+              if name=='index.html':
+                  # Retry only an explicit exhausted-source error, never a slow pending script.
+                  a=s.index('const v11711BootTimer=setInterval(')
+                  b=s.index("frame.addEventListener('load',async()=>",a)
+                  s=s[:a]+"""const v11711BootTimer=setInterval(()=>{
+            try{
+              const d=frame.contentDocument,w=d?.defaultView;
+              if(w?.__mingpaiMainDatabaseReadyV120){clearInterval(v11711BootTimer);return}
+              const retry=d?.getElementById('v11845LoadRetry');
+              if(retry&&!retry.disabled&&v11711BootRetry<1){v11711BootRetry++;retry.click()}
+            }catch{}
+            if(++v11711BootChecks>=35)clearInterval(v11711BootTimer);
+          },1800);
+          """+s[b:]
+                  # Watch the new rear-choice dialog's hide/show transitions as well as DOM insertion.
+                  a=s.index('<script id="v11841-modal-back">')
+                  b=s.index('</script>',a)
+                  t=s[a:b]
+                  t=once(t,'    observer=new MutationObserver(schedule);\n    observer.observe(doc.body,{childList:true,subtree:true});',"    observer=new MutationObserver(records=>{if(records.some(r=>r.type==='childList'||r.target.id==='mpCameraRearDialog'))schedule()});\n    observer.observe(doc.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});")
+                  s=s[:a]+t+s[b:]
+                  # Do not background-prefetch the exact runtime already initialized in this tab.
+                  s=once(s,"const previously=localStorage.getItem('mingpai-photoquality-manifest-version');","const previously=localStorage.getItem('mingpai-photoquality-manifest-version');\n  try{const frame=document.getElementById('app');if(ver==='1.20.0-test.3'&&frame?.contentWindow?.__mingpaiMainDatabaseReadyV120&&frame.contentDocument?.querySelector('script[data-mingpai-main]')?.src.includes(main)){localStorage.setItem('mingpai-photoquality-manifest-version',ver);return}}catch{}")
+              p.write_text(s,encoding='utf-8')
+              scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+              for js in scripts:
+                  if js.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                          f.write(js);f.flush()
+                          subprocess.run(['node','--check',f.name],check=True)
+          m.update(version=version,mainJs=new,runtimeFiles=[new],publishedAt='2026-12-03')
+          manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          assert baseline=={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
+          assert 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'+new in (dest/'core.html').read_text()
+          assert 'const CLIENT_VERSION="1.20.0-test.3";' in (dest/'index.html').read_text()
+          assert 'const APP_VERSION="1.20.0-test.3";' in (dest/'coi-serviceworker.js').read_text()
+          print('PASS exact COS runtime digest; test3 loader and modal changes; formal files unchanged')
+          PY
 
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
