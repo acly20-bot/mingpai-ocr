@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.0 formal and v1.19.1 test.4.2.4)
+name: Deploy Mingpai OCR (v1.19.1 formal and v1.19.1 test.4.2.4)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -788,6 +788,65 @@ jobs:
               (folder/'recognition-rules-v1184.json').write_text(payload,encoding='utf-8')
           assert p.read_bytes()==(dest/p.name).read_bytes()
           print('PASS r15 six focused rules; app versions unchanged')
+          PY
+
+      - name: Promote device-verified v1.19.1 candidate to formal
+        run: |
+          python - <<'PY'
+          import hashlib,json,re,subprocess
+          from pathlib import Path
+
+          root=Path('app')
+          candidate=root/'test-photoquality'
+          version='1.19.1'
+          test_version='1.19.1-test.4.2.4'
+          runtime='index-B81hyAdU-v1191-date-test4.2.4-unified.js'
+          previous='index-B81hyAdU-v1190-cloud-test6.1.js'
+          names=('index.html','core.html','coi-serviceworker.js','version-v118-test.json')
+          def snapshot(folder):
+              return {p.name:hashlib.sha256(p.read_bytes()).hexdigest()
+                      for p in folder.iterdir() if p.is_file()}
+          before=snapshot(candidate)
+          current=json.loads((root/names[3]).read_text())
+          manifest=json.loads((candidate/names[3]).read_text())
+          assert current['version']=='1.19.0' and current['mainJs']==previous
+          assert manifest['version']==test_version and manifest['mainJs']==runtime
+          assert manifest['runtimeFiles']==[runtime]
+          assert (root/manifest['rules']).read_bytes()==(candidate/manifest['rules']).read_bytes()
+          changes=(
+              (test_version+'-date-r424-unified','1.19.1-formal-date-r424-unified'),
+              (test_version,version),
+              ('统一图片及键盘恢复测试版','正式版'),
+              ('mingpai-shell-v1191-test424-date-r424-unified','mingpai-shell-v1191-formal-date-r424-unified'),
+              ('mingpai-photoquality-manifest-version','mingpai-v1190-formal-manifest-version'),
+              ('mingpai-photoquality-open-upgrade-','mingpai-v1190-formal-open-upgrade-'),
+              ('mingpai-photoquality-coi-reload','mingpai-v1190-formal-coi-reload'),
+          )
+          output={}
+          for name in names[:3]:
+              text=(candidate/name).read_text(encoding='utf-8')
+              for old,new in changes:
+                  text=text.replace(old,new)
+              assert test_version not in text
+              output[name]=text
+              scripts=[text] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',text,re.S)
+              for i,js in enumerate(scripts):
+                  if js.strip():
+                      f=Path('/tmp')/('mingpai-v1191-formal-'+name+str(i)+'.js')
+                      f.write_text(js,encoding='utf-8')
+                      subprocess.run(['node','--check',str(f)],check=True)
+          index,core,worker=(output[name] for name in names[:3])
+          assert 'const CLIENT_VERSION="1.19.1";' in index and '正式版' in index
+          assert 'const APP_VERSION="1.19.1";' in worker
+          assert 'mingpai-shell-v1191-formal-date-r424-unified' in worker
+          assert runtime in core and previous not in core and 'qq-webgpu-test1' in core
+          assert 'mingpaiChooseExportDatesV11942' in index and 'lims-export-v1190-test4.1.js' in index
+          manifest.update(version=version,publishedAt='2026-12-03')
+          output[names[3]]=json.dumps(manifest,ensure_ascii=False,indent=2)+chr(10)
+          for name,payload in output.items():
+              (root/name).write_text(payload,encoding='utf-8')
+          assert before==snapshot(candidate)
+          print('PASS v1.19.1 formal from verified candidate; test route unchanged')
           PY
 
       - name: Upload verified site
