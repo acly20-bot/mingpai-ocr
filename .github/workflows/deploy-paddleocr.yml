@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.19.1 formal and v1.20.0 test.5.3)
+name: Deploy Mingpai OCR (v1.20.0 formal and matching test route)
 
 # v1.18.6: publish one pinned, user-verified stable baseline; retain v1.18.5 branch for rollback.
 # When publishing future changes, create a NEW reviewed baseline branch and
@@ -1084,6 +1084,88 @@ jobs:
           assert m['version']=='1.20.0-test.5.3' and m['mainJs']=='index-v1200-multiphoto-test53.js'
           assert before=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
           print('PASS test-only responsive CSS, verified test53 runtime and unchanged formal release')
+          PY
+
+      - name: Promote device-verified v1.20.0 and compact queue label
+        run: |
+          python - <<'PY'
+          import json,re,subprocess,tempfile,hashlib
+          from pathlib import Path
+          root=Path('app')
+          candidate=root/'test-photoquality'
+          names=('index.html','core.html','coi-serviceworker.js','version-v118-test.json')
+          runtime='index-v1200-multiphoto-test53.js'
+          previous=json.loads((root/names[3]).read_text())
+          manifest=json.loads((candidate/names[3]).read_text())
+          assert previous['version']=='1.19.1'
+          assert manifest['version']=='1.20.0-test.5.3' and manifest['mainJs']==runtime and manifest['runtimeFiles']==[runtime]
+          assert (root/manifest['rules']).read_bytes()==(candidate/manifest['rules']).read_bytes()
+          def once(s,a,b):
+              assert s.count(a)==1,(a[:100],s.count(a))
+              return s.replace(a,b,1)
+          # Only normalize the displayed queue string; use the existing paint observer.
+          s=(candidate/'index.html').read_text()
+          old=r".replace(/^队列\s*[：:]\s*/,'')"
+          new=old+r".replace(/^(识别中)\s*(\d+)\s*\/\s*(等待)\s*(\d+)$/,'$1$2/$3$4')"
+          assert s.count(old)==2
+          s=s.replace(old,new)
+          payload={'index.html':s}
+          s=(candidate/'core.html').read_text()
+          css="""<style id="mp-queue-compact-v1200">
+          html body #fieldStats #queuePill{white-space:nowrap!important;overflow-wrap:normal!important;word-break:keep-all!important;font-variant-numeric:tabular-nums}
+          @media(max-width:700px){
+            html body #fieldStats #queuePill{font-size:clamp(9px,2.85vw,12px)!important;padding-inline:1px!important}
+          }
+          </style>"""
+          payload['core.html']=once(s,'</head>',css+'\n</head>')
+          payload['coi-serviceworker.js']=(candidate/'coi-serviceworker.js').read_text()
+          # Reuse the exact verified candidate, only differentiate route-specific cache names and version labels.
+          for folder,formal in ((root,True),(candidate,False)):
+              cache='mingpai-shell-v1200-formal-r1' if formal else 'mingpai-shell-v1200-test-r1'
+              label='正式版' if formal else '与正式版一致'
+              changes=[
+                  ('1.20.0-test.5.3-merge-r1','1.20.0-formal-r1' if formal else '1.20.0-test-route-r1'),
+                  ('mingpai-shell-v1200-test53-merge-r1',cache),
+                  ('1.20.0-test.5.3','1.20.0'),
+                  ('补拍编号及原文合并测试版',label),
+              ]
+              if formal:
+                  changes += [
+                      ('mingpai-photoquality-manifest-version','mingpai-v1190-formal-manifest-version'),
+                      ('mingpai-photoquality-open-upgrade-','mingpai-v1190-formal-open-upgrade-'),
+                      ('mingpai-photoquality-coi-reload','mingpai-v1190-formal-coi-reload'),
+                  ]
+              for name,source in payload.items():
+                  out=source
+                  for old,new in changes:
+                      out=out.replace(old,new)
+                  assert '1.20.0-test.5.3' not in out
+                  scripts=[out] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',out,re.I|re.S)
+                  for js in scripts:
+                      if js.strip():
+                          with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                              f.write(js);f.flush()
+                              subprocess.run(['node','--check',f.name],check=True)
+                  (folder/name).write_text(out,encoding='utf-8')
+              m=dict(manifest,version='1.20.0',publishedAt='2026-12-04')
+              (folder/names[3]).write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+              index=(folder/'index.html').read_text()
+              core=(folder/'core.html').read_text()
+              worker=(folder/'coi-serviceworker.js').read_text()
+              assert 'const CLIENT_VERSION="1.20.0";' in index
+              assert 'const APP_VERSION="1.20.0";' in worker and cache in worker
+              assert 'mp-queue-compact-v1200' in core and 'mp-responsive-v12053' in core
+              assert runtime in core and 'qq-webgpu-test1' in core
+              assert 'mingpaiChooseExportDatesV11942' in index and 'lims-export-v1190-test4.1.js' in index
+              assert '$1$2/$3$4' in index
+          # Verify the normalization on actual JavaScript including live multi-digit counts.
+          subprocess.run(['node','-e',r"""
+          const assert=require('node:assert/strict');
+          const clean=s=>s.replace(/^队列\s*[：:]\s*/,'').replace(/^(识别中)\s*(\d+)\s*\/\s*(等待)\s*(\d+)$/,'$1$2/$3$4');
+          for(const [input,expected] of [['队列：识别中 0 / 等待 0','识别中0/等待0'],['识别中 1 / 等待 20','识别中1/等待20'],['识别中0/等待0','识别中0/等待0']])assert.equal(clean(input),expected);
+          """],check=True)
+          assert (root/names[3]).read_bytes()==(candidate/names[3]).read_bytes()
+          print('PASS v1.20.0 formal and test route; verified candidate runtime unchanged; compact queue label')
           PY
 
       - name: Upload verified site
