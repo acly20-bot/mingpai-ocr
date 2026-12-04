@@ -1,0 +1,9 @@
+{
+  "version": "1.20.1",
+  "publishedAt": "2026-12-05",
+  "mainJs": "index-v1201-stability-test1.4.js",
+  "runtimeFiles": [
+    "index-v1201-stability-test1.4.js"
+  ],
+  "rules": "recognition-rules-v1184.json"
+}
