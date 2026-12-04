@@ -1,0 +1,9 @@
+{
+  "version": "1.20.0",
+  "publishedAt": "2026-12-04",
+  "mainJs": "index-v1200-multiphoto-r1.js",
+  "runtimeFiles": [
+    "index-v1200-multiphoto-r1.js"
+  ],
+  "rules": "recognition-rules-v1184.json"
+}
