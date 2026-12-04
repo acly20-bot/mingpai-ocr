@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.0 R1 formal / v1.20.1-test.1.2)
+name: Deploy Mingpai OCR (v1.20.0 R1 formal / v1.20.1-test.1.3)
 
 # Stage 1: publish exact validated files. Historical patch pipeline is preserved
 # in rollback/v1200-r1-before-build-refactor. Never move the pinned baseline.
@@ -107,9 +107,9 @@ jobs:
           input="$(mktemp --suffix=.mjs)"
           trap 'rm -f "$input"' EXIT
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1201-stability-test1.2.js' \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1201-stability-test1.3.js' \
             -o "$input"
-          echo "eba1952a0b73746b1864f5ce5aa74f8e346266b6eafb4c8e1189ef1ea79e1c86  $input" | sha256sum -c -
+          echo "705da2d6662e3510dcd4aa52b865dacc11aa3236627c1665e508d7999b5772f9  $input" | sha256sum -c -
           node --check "$input"
           python - <<'PY'
           import hashlib,json,re,subprocess,tempfile
@@ -117,7 +117,7 @@ jobs:
           root=Path('app'); dest=root/'test-photoquality'
           before={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
           assert len(before)==12
-          old='index-v1200-multiphoto-r1.js'; new='index-v1201-stability-test1.2.js'; version='1.20.1-test.1.2'
+          old='index-v1200-multiphoto-r1.js'; new='index-v1201-stability-test1.3.js'; version='1.20.1-test.1.3'
           manifest=dest/'version-v118-test.json'; m=json.loads(manifest.read_text())
           assert m['version']=='1.20.0' and m['mainJs']==old and m['runtimeFiles']==[old]
           def once(s,a,b):
@@ -127,7 +127,7 @@ jobs:
           s=once(s,'v1.20.0 与正式版一致','v'+version+' 识别稳定性测试版')
           s=once(s,'const CLIENT_VERSION="1.20.0";','const CLIENT_VERSION="'+version+'";')
           s=once(s,"ver==='1.20.0'","ver==='"+version+"'")
-          s=once(s,'./core.html?field=v12&rev=20261116-v11821-search','./core.html?field=v12&rev=v1201-stability-test12')
+          s=once(s,'./core.html?field=v12&rev=20261116-v11821-search','./core.html?field=v12&rev=v1201-stability-test13')
           p.write_text(s,encoding='utf-8')
           p=dest/'core.html';s=p.read_text()
           assert s.count(old)==2 and s.count('1.20.0-test-route-serial-r1')==4
@@ -172,7 +172,7 @@ jobs:
           p.write_text(s,encoding='utf-8')
           p=dest/'coi-serviceworker.js';s=p.read_text()
           s=once(s,'const APP_VERSION="1.20.0";','const APP_VERSION="'+version+'";')
-          s=once(s,'mingpai-shell-v1200-test-serial-r1','mingpai-shell-v1201-test12-stability-r1')
+          s=once(s,'mingpai-shell-v1200-test-serial-r1','mingpai-shell-v1201-test13-stability-r1')
           p.write_text(s,encoding='utf-8')
           m.update(version=version,mainJs=new,runtimeFiles=[new],publishedAt='2026-12-04')
           manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
