@@ -850,16 +850,16 @@ jobs:
           print('PASS v1.19.1 formal from verified candidate; test route unchanged')
           PY
 
-      - name: Connect COS-backed v1.20.0-test.5.3 on test route only
+      - name: Verify COS-backed v1.20.0 serial R1 using accepted candidate shell
         run: |
           set -euo pipefail
           node --test tools/multiphoto/merge.test.mjs
           input="$(mktemp --suffix=.mjs)"
           trap 'rm -f "$input"' EXIT
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-test53.js' \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1200-multiphoto-r1.js' \
             -o "$input"
-          echo "76ae1086559e7fbc252a5d47f7f2bd28041d65c8e30ce6fff3390427fe97455f  $input" | sha256sum -c -
+          echo "52676597ab1e51ea097c7de37e9713a8d58bb1eca26edf4150dba4d86f330ad3  $input" | sha256sum -c -
           node --check "$input"
           python - <<'PY'
           import hashlib,json,re,subprocess,tempfile
@@ -869,7 +869,7 @@ jobs:
           baseline={p.name:p.read_bytes() for p in root.iterdir() if p.is_file()}
           assert json.loads(baseline['version-v118-test.json'])['version']=='1.19.1'
           old='index-B81hyAdU-v1191-date-test4.2.4-unified.js'
-          new='index-v1200-multiphoto-test53.js'
+          new='index-v1200-multiphoto-r1.js'
           version='1.20.0-test.5.3'
           def once(s,a,b):
               assert s.count(a)==1,(a[:100],s.count(a))
@@ -927,7 +927,7 @@ jobs:
           assert 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'+new in (dest/'core.html').read_text()
           assert 'const CLIENT_VERSION="1.20.0-test.5.3";' in (dest/'index.html').read_text()
           assert 'const APP_VERSION="1.20.0-test.5.3";' in (dest/'coi-serviceworker.js').read_text()
-          print('PASS exact COS runtime digest; test53 loader and modal changes; formal files unchanged')
+          print('PASS exact COS runtime digest; serial R1 loader and modal changes; formal files unchanged')
           PY
 
       - name: Apply responsive presentation on test route only
@@ -1081,9 +1081,9 @@ jobs:
           assert 'id="mp-responsive-v12053"' not in s
           p.write_text(s.replace('</head>','<style id="mp-responsive-v12053">\n'+css+'\n</style>\n</head>'),encoding='utf-8')
           m=json.loads((dest/'version-v118-test.json').read_text())
-          assert m['version']=='1.20.0-test.5.3' and m['mainJs']=='index-v1200-multiphoto-test53.js'
+          assert m['version']=='1.20.0-test.5.3' and m['mainJs']=='index-v1200-multiphoto-r1.js'
           assert before=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
-          print('PASS test-only responsive CSS, verified test53 runtime and unchanged formal release')
+          print('PASS test-only responsive CSS, verified serial R1 runtime and unchanged formal release')
           PY
 
       - name: Promote device-verified v1.20.0 and compact queue label
@@ -1094,7 +1094,7 @@ jobs:
           root=Path('app')
           candidate=root/'test-photoquality'
           names=('index.html','core.html','coi-serviceworker.js','version-v118-test.json')
-          runtime='index-v1200-multiphoto-test53.js'
+          runtime='index-v1200-multiphoto-r1.js'
           previous=json.loads((root/names[3]).read_text())
           manifest=json.loads((candidate/names[3]).read_text())
           assert previous['version']=='1.19.1'
@@ -1121,10 +1121,10 @@ jobs:
           payload['coi-serviceworker.js']=(candidate/'coi-serviceworker.js').read_text()
           # Reuse the exact verified candidate, only differentiate route-specific cache names and version labels.
           for folder,formal in ((root,True),(candidate,False)):
-              cache='mingpai-shell-v1200-formal-r1' if formal else 'mingpai-shell-v1200-test-r1'
+              cache='mingpai-shell-v1200-formal-serial-r1' if formal else 'mingpai-shell-v1200-test-serial-r1'
               label='正式版' if formal else '与正式版一致'
               changes=[
-                  ('1.20.0-test.5.3-merge-r1','1.20.0-formal-r1' if formal else '1.20.0-test-route-r1'),
+                  ('1.20.0-test.5.3-merge-r1','1.20.0-formal-serial-r1' if formal else '1.20.0-test-route-serial-r1'),
                   ('mingpai-shell-v1200-test53-merge-r1',cache),
                   ('1.20.0-test.5.3','1.20.0'),
                   ('补拍编号及原文合并测试版',label),
