@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -1167,6 +1167,49 @@ jobs:
           assert (root/names[3]).read_bytes()==(candidate/names[3]).read_bytes()
           print('PASS v1.20.0 formal and test route; verified candidate runtime unchanged; compact queue label')
           PY
+
+      - name: Freeze byte-identical v1.20.0 R1 release baseline
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          expected={
+            'version-v118-test.json':'a279d00aa14dc026882bca1831489466be8fb65a6baa54919d47408bcb053e32',
+            'test-photoquality/version-v118-test.json':'a279d00aa14dc026882bca1831489466be8fb65a6baa54919d47408bcb053e32',
+            'test-photoquality/core.html':'ecd5ce68911a6feaf88b2759d7c1f66729e862a99016dcf45a07fd9d1aa4816d',
+            'test-photoquality/recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
+            'test-photoquality/recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
+            'test-photoquality/coi-serviceworker.js':'5b964b30ef1900df6846e9970bc0734bee7140ffcdebbd31b8a14c31b0afa57c',
+            'test-photoquality/index.html':'fad96e9fc3b55bc41122451bc5be5b8878f57c1b747e8f3a781b9a21c19afa9e',
+            'core.html':'607122547fa224a5a9b9a3f7fe6213b0383db78eaf03596e632be0fa76e964b3',
+            'recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
+            'recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
+            'coi-serviceworker.js':'61764edf6df9f422761268e29421fcdd98ffc9ace98e7cf7f37181f2e6c36c8a',
+            'index.html':'f13b8831e367af3c3fdc904f0a5e8ee735f984124782c27386c9d9d7668a29b9',
+          }
+          root=Path('app')
+          actual={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          assert actual==expected,(actual,expected)
+          Path('/tmp/v1200-SHA256SUMS').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(expected.items())))
+          print('PASS all 12 published files match original R1 artifact byte for byte')
+          PY
+          branch=release-baseline/v1200-r1-verified
+          # Use a separate worktree and never modify the production build directory.
+          if git ls-remote --exit-code --heads origin "$branch"; then
+            git fetch --depth=1 origin "refs/heads/$branch"
+            git archive FETCH_HEAD:site-baseline | tar -xf - -C "$(mkdir -p /tmp/v1200-existing; echo /tmp/v1200-existing)"
+            (cd /tmp/v1200-existing && sha256sum -c /tmp/v1200-SHA256SUMS)
+            diff -qr app /tmp/v1200-existing
+          else
+            git worktree add --detach /tmp/v1200-freeze HEAD
+            mkdir -p /tmp/v1200-freeze/site-baseline
+            cp -a app/. /tmp/v1200-freeze/site-baseline/
+            cp /tmp/v1200-SHA256SUMS /tmp/v1200-freeze/BASELINE-SHA256SUMS
+            git -C /tmp/v1200-freeze add site-baseline BASELINE-SHA256SUMS
+            git -C /tmp/v1200-freeze -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Freeze exact published v1.20.0 serial R1 Pages artifact'
+            git -C /tmp/v1200-freeze push origin "HEAD:refs/heads/$branch"
+          fi
 
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
