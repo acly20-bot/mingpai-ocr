@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.0 R1 verified baseline)
+name: Deploy Mingpai OCR (v1.20.0 R1 formal / v1.20.1-test.1)
 
 # Stage 1: publish exact validated files. Historical patch pipeline is preserved
 # in rollback/v1200-r1-before-build-refactor. Never move the pinned baseline.
@@ -100,6 +100,58 @@ jobs:
             -o "$input"
           echo "52676597ab1e51ea097c7de37e9713a8d58bb1eca26edf4150dba4d86f330ad3  $input" | sha256sum -c -
           node --check "$input"
+
+      - name: Verify COS stability candidate and update test route only
+        run: |
+          set -euo pipefail
+          input="$(mktemp --suffix=.mjs)"
+          trap 'rm -f "$input"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1201-stability-test1.js' \
+            -o "$input"
+          echo "44894d08a702e5d637f48065ad186270f5cfc7d20c6a3a656596b9c80d675d2e  $input" | sha256sum -c -
+          node --check "$input"
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app'); dest=root/'test-photoquality'
+          before={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          assert len(before)==12
+          old='index-v1200-multiphoto-r1.js'; new='index-v1201-stability-test1.js'; version='1.20.1-test.1'
+          manifest=dest/'version-v118-test.json'; m=json.loads(manifest.read_text())
+          assert m['version']=='1.20.0' and m['mainJs']==old and m['runtimeFiles']==[old]
+          def once(s,a,b):
+              assert s.count(a)==1,(a,s.count(a))
+              return s.replace(a,b,1)
+          p=dest/'index.html'; s=p.read_text()
+          s=once(s,'v1.20.0 与正式版一致','v'+version+' 识别稳定性测试版')
+          s=once(s,'const CLIENT_VERSION="1.20.0";','const CLIENT_VERSION="'+version+'";')
+          s=once(s,"ver==='1.20.0'","ver==='"+version+"'")
+          s=once(s,'./core.html?field=v12&rev=20261116-v11821-search','./core.html?field=v12&rev=v1201-stability-test1')
+          p.write_text(s,encoding='utf-8')
+          p=dest/'core.html';s=p.read_text()
+          assert s.count(old)==2 and s.count('1.20.0-test-route-serial-r1')==4
+          s=s.replace(old,new).replace('1.20.0-test-route-serial-r1',version+'-stability-r1')
+          s=once(s,'v1.20.0 与正式版一致','v'+version+' 识别稳定性测试版')
+          p.write_text(s,encoding='utf-8')
+          p=dest/'coi-serviceworker.js';s=p.read_text()
+          s=once(s,'const APP_VERSION="1.20.0";','const APP_VERSION="'+version+'";')
+          s=once(s,'mingpai-shell-v1200-test-serial-r1','mingpai-shell-v1201-test1-stability-r1')
+          p.write_text(s,encoding='utf-8')
+          m.update(version=version,mainJs=new,runtimeFiles=[new],publishedAt='2026-12-04')
+          manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          after={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          allowed={'test-photoquality/'+n for n in ('index.html','core.html','coi-serviceworker.js','version-v118-test.json')}
+          assert before.keys()==after.keys() and {n for n in before if before[n]!=after[n]}==allowed
+          assert (root/'recognition-rules-v1184.json').read_bytes()==(dest/'recognition-rules-v1184.json').read_bytes()
+          for name in ('index.html','core.html','coi-serviceworker.js'):
+              s=(dest/name).read_text(); scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+              for js in scripts:
+                  if js.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                          f.write(js);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          print('PASS: test route only; all six formal files and both shared rules unchanged; JS syntax verified')
+          PY
 
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
