@@ -1,0 +1,14 @@
+{
+  "version": "1.20.2-test.2",
+  "publishedAt": "2026-12-05",
+  "mainJs": "index-v1202-update-test2.js",
+  "runtimeFiles": [
+    "index-v1202-update-test2.js"
+  ],
+  "rules": "recognition-rules-v1184-r15.json",
+  "releaseRevision": "v1202-update-r3",
+  "shellRevision": "v1202-shell-r3",
+  "runtimeSha256": "cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0",
+  "rulesVersion": "v1.18.4-20261202-r15",
+  "rulesSha256": "6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18"
+}
