@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.1 formal / v1.20.1-test.1.5)
+name: Deploy Mingpai OCR (v1.20.1 formal / v1.20.1-test.1.6)
 
 # Stage 1: publish exact validated files. Historical patch pipeline is preserved
 # in rollback/v1200-r1-before-build-refactor. Never move the pinned baseline.
@@ -117,27 +117,59 @@ jobs:
           root=Path('app'); dest=root/'test-photoquality'
           before={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
           assert len(before)==12
-          old='index-v1201-stability-test1.4.js'; new='index-v1201-thumbnail-test1.5.js'; version='1.20.1-test.1.5'
+          old='index-v1201-stability-test1.4.js'; new='index-v1201-thumbnail-test1.5.js'; version='1.20.1-test.1.6'
           manifest=dest/'version-v118-test.json'; m=json.loads(manifest.read_text())
           assert m['version']=='1.20.1' and m['mainJs']==old and m['runtimeFiles']==[old]
           def once(s,a,b):
               assert s.count(a)==1,(a,s.count(a))
               return s.replace(a,b,1)
           p=dest/'index.html'; s=p.read_text()
-          s=once(s,'v1.20.1 与正式版一致','v'+version+' 缩略图叠放测试版')
+          s=once(s,'v1.20.1 与正式版一致','v'+version+' 裁剪按钮简化测试版')
           s=once(s,'const CLIENT_VERSION="1.20.1";','const CLIENT_VERSION="'+version+'";')
           s=once(s,"ver==='1.20.1'","ver==='"+version+"'")
-          s=once(s,'./core.html?field=v12&rev=v1201-test-r1','./core.html?field=v12&rev=v1201-thumbnail-test15')
+          s=once(s,'./core.html?field=v12&rev=v1201-test-r1','./core.html?field=v12&rev=v1201-thumbnail-test16')
           p.write_text(s,encoding='utf-8')
           p=dest/'core.html';s=p.read_text()
           assert s.count(old)==2 and s.count('1.20.1-test-r1')==4
-          s=s.replace(old,new).replace('1.20.1-test-r1',version+'-thumbnail-r1')
-          s=once(s,'v1.20.1 与正式版一致','v'+version+' 缩略图叠放测试版')
+          s=s.replace(old,new).replace('1.20.1-test-r1',version+'-crop-r1')
+          s=once(s,'v1.20.1 与正式版一致','v'+version+' 裁剪按钮简化测试版')
           assert 'mp-photo-tabs-v120114' in s
+          # Short engine labels only in the three-button retry crop dialog.
+          css="""<style id="mp-crop-retry-v120116">
+          html body #cropModal .cropactions[data-crop-mode="retry"]{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important}
+          html body #cropModal .cropactions[data-crop-mode="retry"] button.btn[data-crop-action]{min-width:0!important;min-height:36px!important;padding:7px 2px!important;font-size:clamp(12px,3.3vw,14px)!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;line-height:1.25!important;text-align:center!important}
+          html body #cropModal .cropactions[data-crop-mode="retry"] button.btn[data-crop-action="space"]{font-size:clamp(12px,3.3vw,14px)!important}
+          </style>"""
+          js=r"""<script id="mp-crop-label-v120116">
+          (() => {
+            function start(){
+              const actions=document.querySelector('#cropModal .cropactions');
+              if(!actions)return;
+              function normalize(){
+                if(actions.dataset.cropMode!=='retry')return;
+                const labels={paddle:'Paddle',space:'OCR.space'};
+                for(const b of actions.querySelectorAll('button[data-crop-action]')){
+                  const label=labels[b.dataset.cropAction];
+                  if(!label)continue;
+                  if(b.textContent!==label)b.textContent=label;
+                  const accessible=label+'重识别';
+                  if(b.getAttribute('aria-label')!==accessible)b.setAttribute('aria-label',accessible);
+                }
+              }
+              const observer=new MutationObserver(normalize);
+              observer.observe(actions,{childList:true,attributes:true,attributeFilter:['data-crop-mode']});
+              normalize();
+            }
+            if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});
+            else start();
+          })();
+          </script>"""
+          s=once(s,'</head>',css+'\n</head>')
+          s=once(s,'</body>',js+'\n</body>')
           p.write_text(s,encoding='utf-8')
           p=dest/'coi-serviceworker.js';s=p.read_text()
           s=once(s,'const APP_VERSION="1.20.1";','const APP_VERSION="'+version+'";')
-          s=once(s,'mingpai-shell-v1201-test-r1','mingpai-shell-v1201-test15-thumbnail-r1')
+          s=once(s,'mingpai-shell-v1201-test-r1','mingpai-shell-v1201-test16-crop-r1')
           p.write_text(s,encoding='utf-8')
           m.update(version=version,mainJs=new,runtimeFiles=[new],publishedAt='2026-12-05')
           manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
