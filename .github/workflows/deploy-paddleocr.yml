@@ -1,7 +1,5 @@
 name: Deploy Mingpai OCR (v1.20.2 formal / v1.20.2-test.2 R3)
-
-# Stage 1: publish exact validated files. Historical patch pipeline is preserved
-# in rollback/v1200-r1-before-build-refactor. Never move the pinned baseline.
+# Publish the exact phone-verified release, not historical patch stages.
 on:
   push:
     branches: [main]
@@ -9,500 +7,87 @@ on:
       - '.github/workflows/deploy-paddleocr.yml'
       - 'tools/multiphoto/**'
   workflow_dispatch:
-
 permissions:
   contents: read
   pages: write
   id-token: write
-
 concurrency:
   group: pages
   cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout release workflow
-        uses: actions/checkout@v4
-
-      - name: Restore pinned v1.20.1 stable baseline
+      - uses: actions/checkout@v4
+      - name: Restore pinned phone-verified v1.20.2 baseline
         env:
-          PINNED_COMMIT: 0da18f41b04c546c9799638b372f0ca286b8349d
+          PINNED_COMMIT: d2cea2f07fa8229b31c440730effa54291aac525
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin refs/heads/release-baseline/v1201-verified:refs/remotes/origin/release-baseline/v1201-verified
-          CURRENT="$(git rev-parse refs/remotes/origin/release-baseline/v1201-verified)"
-          test "$CURRENT" = "$PINNED_COMMIT" || { echo "Baseline branch moved unexpectedly"; exit 1; }
-          mkdir -p app
+          git fetch --no-tags --depth=1 origin refs/heads/release-baseline/v1202-verified:refs/remotes/origin/release-baseline/v1202-verified
+          CURRENT="$(git rev-parse refs/remotes/origin/release-baseline/v1202-verified)"
+          test "$CURRENT" = "$PINNED_COMMIT"
+          mkdir app
           git archive "$CURRENT":site-baseline | tar -xf - -C app
-          git show "$CURRENT":BASELINE-SHA256SUMS > /tmp/v1201-SHA256SUMS
-          (cd app && sha256sum -c /tmp/v1201-SHA256SUMS)
-
-      - name: Verify exact published files and release invariants
+          git show "$CURRENT":BASELINE-SHA256SUMS > /tmp/BASELINE-SHA256SUMS
+          (cd app && sha256sum -c /tmp/BASELINE-SHA256SUMS)
+          test "$(find app -type f | wc -l)" -eq 14
+      - name: Verify formal and test release invariants
         run: |
           set -euo pipefail
           python - <<'PY'
           import hashlib,json,re,subprocess,tempfile
           from pathlib import Path
           root=Path('app')
-          expected={
-            'coi-serviceworker.js':'8f0b0352b6971b4de72672e77a2023a3b571e10a5ff7f2ab952a623abc2df0ba',
-            'core.html':'a386362091c408a2d647219d9e3ee63dbd6a1dfbb1fea64a6d014e9d5e3324bc',
-            'index.html':'b126f1da5e68e9795fe8fd13903190d15b2ce6bc4758cd6a6aca2e9d678c84c5',
-            'recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
-            'recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
-            'test-photoquality/coi-serviceworker.js':'cc4d3bb4f7d1898424390670ac8fa7caa01154c289abc5f3d717eeb488c96f0f',
-            'test-photoquality/core.html':'1f70b3f9abb5ce5531772ae9023f0267c2ead69fe57a7776ff06bf84f1ac61c4',
-            'test-photoquality/index.html':'e2f087abb1bc36277f737bbab15917e07e9369d8b138f35adfb2516e6cca2ea1',
-            'test-photoquality/recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
-            'test-photoquality/recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
-            'test-photoquality/version-v118-test.json':'31c32a5ecd5d0e9312e5caf121ccd74a705cf235e94a07481526052c6b479f71',
-            'version-v118-test.json':'31c32a5ecd5d0e9312e5caf121ccd74a705cf235e94a07481526052c6b479f71',
-          }
-          actual={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
-          assert actual==expected,(actual,expected)
-          runtime='index-v1201-stability-test1.4.js'
-          for folder,cache in ((root,'mingpai-shell-v1201-formal-r1'),(root/'test-photoquality','mingpai-shell-v1201-test-r1')):
+          runtime='index-v1202-update-test2.js'
+          rulehash='6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18'
+          for folder,version,release,shell,cache in [
+              (root,'1.20.2','v1202-formal-r1','v1202-formal-shell-r1','mingpai-shell-v1202-formal-r1'),
+              (root/'test-photoquality','1.20.2-test.2','v1202-update-r3','v1202-shell-r3','mingpai-shell-v1202-test2-r3')]:
               m=json.loads((folder/'version-v118-test.json').read_text())
-              assert m['version']=='1.20.1' and m['mainJs']==runtime and m['runtimeFiles']==[runtime]
-              assert m['rules']=='recognition-rules-v1184.json'
-              rules=json.loads((folder/m['rules']).read_text())
-              assert rules['rulesVersion']=='v1.18.4-20261202-r15' and len(rules['rules'])==100
-              assert len({x['id'] for x in rules['rules']})==100
+              assert (m['version'],m['releaseRevision'],m['shellRevision'])==(version,release,shell)
+              assert m['mainJs']==runtime and m['runtimeFiles']==[runtime]
+              assert m['runtimeSha256']=='cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0'
+              assert m['rules']=='recognition-rules-v1184-r15.json' and m['rulesSha256']==rulehash
+              assert m['rulesVersion']=='v1.18.4-20261202-r15'
+              for name in ['recognition-rules-v1184.json',m['rules']]:
+                  data=(folder/name).read_bytes()
+                  assert hashlib.sha256(data).hexdigest()==rulehash
+                  assert len(json.loads(data)['rules'])==100
               index=(folder/'index.html').read_text()
               core=(folder/'core.html').read_text()
               worker=(folder/'coi-serviceworker.js').read_text()
-              assert 'const CLIENT_VERSION="1.20.1";' in index
-              assert 'const APP_VERSION="1.20.1";' in worker and cache in worker
-              assert runtime in core and 'qq-webgpu-test1' in core
-              assert 'mp-queue-compact-v1200' in core and 'mp-responsive-v12053' in core
-              assert 'mingpaiChooseExportDatesV11942' in index and 'lims-export-v1190-test4.1.js' in index
-              assert '$1$2/$3$4' in index
-              for source in (index,core,worker):
-                  scripts=[source] if source==worker else re.findall(r'<script[^>]*>(.*?)</script>',source,re.I|re.S)
-                  for js in scripts:
-                      if js.strip():
+              assert cache in worker and runtime in core and shell in core
+              assert 'mp-crop-retry-v120116' in core and 'mp-photo-tabs-v120114' in core
+              js=re.search(r'<script id="mp-safe-update-v1202">([\s\S]*?)</script>',index).group(1)
+              assert js.count('setTimeout(()=>probe(),8000)')==1
+              assert js.count('window.mingpaiCheckUpdateV1202=()=>probe(true);')==1
+              assert 'CHECK_INTERVAL_MS' not in js and 'setInterval' not in js and 'autoCheck' not in js
+              assert 'activity!==stamp' in js and 'await verifyRuntime(m)' in js
+              assert json.loads(js.split('const current=',1)[1].split(';\n',1)[0])==m
+              for n in ['index.html','core.html','coi-serviceworker.js']:
+                  s=(folder/n).read_text()
+                  scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+                  for script in scripts:
+                      if script.strip():
                           with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
-                              f.write(js);f.flush()
-                              subprocess.run(['node','--check',f.name],check=True)
-          print('PASS exact 12-file v1.20.1 stable release, shared rules, route isolation and JavaScript syntax')
+                              f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          print('PASS: exact 14 files, route isolation, startup-only checks, shared rules and syntax')
           PY
           node --test tools/multiphoto/merge.test.mjs
-
-      - name: Verify pinned COS runtime
-        run: |
-          set -euo pipefail
-          input="$(mktemp --suffix=.mjs)"
-          trap 'rm -f "$input"' EXIT
-          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1201-stability-test1.4.js' \
-            -o "$input"
-          echo "86253d4f2872903a46ceff9eb702560a89917cb9931d12f649a62136e8b578b6  $input" | sha256sum -c -
-          node --check "$input"
-
-      - name: Verify thumbnail candidate and update test route only
-        run: |
-          set -euo pipefail
-          input="$(mktemp --suffix=.mjs)"
-          trap 'rm -f "$input"' EXIT
-          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1201-thumbnail-test1.5.js' \
-            -o "$input"
-          echo "7f3db2733d5499b6a8931e27f465d6007a4bd97009afaf9da2ff867a776abb63  $input" | sha256sum -c -
-          node --check "$input"
-          python - <<'PY'
-          import hashlib,json,re,subprocess,tempfile
-          from pathlib import Path
-          root=Path('app'); dest=root/'test-photoquality'
-          before={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
-          assert len(before)==12
-          old='index-v1201-stability-test1.4.js'; new='index-v1201-thumbnail-test1.5.js'; version='1.20.1-test.1.6'
-          manifest=dest/'version-v118-test.json'; m=json.loads(manifest.read_text())
-          assert m['version']=='1.20.1' and m['mainJs']==old and m['runtimeFiles']==[old]
-          def once(s,a,b):
-              assert s.count(a)==1,(a,s.count(a))
-              return s.replace(a,b,1)
-          p=dest/'index.html'; s=p.read_text()
-          s=once(s,'v1.20.1 与正式版一致','v'+version+' 裁剪按钮简化测试版')
-          s=once(s,'const CLIENT_VERSION="1.20.1";','const CLIENT_VERSION="'+version+'";')
-          s=once(s,"ver==='1.20.1'","ver==='"+version+"'")
-          s=once(s,'./core.html?field=v12&rev=v1201-test-r1','./core.html?field=v12&rev=v1201-thumbnail-test16')
-          p.write_text(s,encoding='utf-8')
-          p=dest/'core.html';s=p.read_text()
-          assert s.count(old)==2 and s.count('1.20.1-test-r1')==4
-          s=s.replace(old,new).replace('1.20.1-test-r1',version+'-crop-r1')
-          s=once(s,'v1.20.1 与正式版一致','v'+version+' 裁剪按钮简化测试版')
-          assert 'mp-photo-tabs-v120114' in s
-          # Short engine labels only in the three-button retry crop dialog.
-          css="""<style id="mp-crop-retry-v120116">
-          html body #cropModal .cropactions[data-crop-mode="retry"]{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important}
-          html body #cropModal .cropactions[data-crop-mode="retry"] button.btn[data-crop-action]{min-width:0!important;min-height:36px!important;padding:7px 2px!important;font-size:clamp(12px,3.3vw,14px)!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;line-height:1.25!important;text-align:center!important}
-          html body #cropModal .cropactions[data-crop-mode="retry"] button.btn[data-crop-action="space"]{font-size:clamp(12px,3.3vw,14px)!important}
-          </style>"""
-          js=r"""<script id="mp-crop-label-v120116">
-          (() => {
-            function start(){
-              const actions=document.querySelector('#cropModal .cropactions');
-              if(!actions)return;
-              function normalize(){
-                if(actions.dataset.cropMode!=='retry')return;
-                const labels={paddle:'Paddle',space:'OCR.space'};
-                for(const b of actions.querySelectorAll('button[data-crop-action]')){
-                  const label=labels[b.dataset.cropAction];
-                  if(!label)continue;
-                  if(b.textContent!==label)b.textContent=label;
-                  const accessible=label+'重识别';
-                  if(b.getAttribute('aria-label')!==accessible)b.setAttribute('aria-label',accessible);
-                }
-              }
-              const observer=new MutationObserver(normalize);
-              observer.observe(actions,{childList:true,attributes:true,attributeFilter:['data-crop-mode']});
-              normalize();
-            }
-            if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});
-            else start();
-          })();
-          </script>"""
-          s=once(s,'</head>',css+'\n</head>')
-          s=once(s,'</body>',js+'\n</body>')
-          p.write_text(s,encoding='utf-8')
-          p=dest/'coi-serviceworker.js';s=p.read_text()
-          s=once(s,'const APP_VERSION="1.20.1";','const APP_VERSION="'+version+'";')
-          s=once(s,'mingpai-shell-v1201-test-r1','mingpai-shell-v1201-test16-crop-r1')
-          p.write_text(s,encoding='utf-8')
-          m.update(version=version,mainJs=new,runtimeFiles=[new],publishedAt='2026-12-05')
-          manifest.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-          after={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
-          allowed={'test-photoquality/'+n for n in ('index.html','core.html','coi-serviceworker.js','version-v118-test.json')}
-          assert before.keys()==after.keys() and {n for n in before if before[n]!=after[n]}==allowed
-          for name in ('index.html','core.html','coi-serviceworker.js'):
-              s=(dest/name).read_text(); scripts=[s] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
-              for js in scripts:
-                  if js.strip():
-                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
-                          f.write(js);f.flush();subprocess.run(['node','--check',f.name],check=True)
-          print('PASS: thumbnail test only; all six formal files and both shared rules unchanged')
-          PY
-
-      - name: Verify safe-update runtime and build stage 2.2 test route
+      - name: Verify only active COS runtime
         run: |
           set -euo pipefail
           input="$(mktemp --suffix=.mjs)"
           trap 'rm -f "$input"' EXIT
           curl --fail --silent --show-error --location --retry 2 --max-time 90 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1202-update-test1.js' \
-            -o "$input"
-          echo "8541eb93727f984c532d4f0ee566903732798bb20492071a188fb51288b8574e  $input" | sha256sum -c -
-          node --check "$input"
-          echo "47993b35646826489e87bf95c742a07bd6cf4a857f9058a065b2544cfda7852e  tools/safe-update/v1202-test1/patch_shell.py" | sha256sum -c -
-          echo "90b021e5973ac4d62575587108a4fb2133f3ff91a2a6dde4107c11d7181124da  tools/safe-update/v1202-test1/update.js" | sha256sum -c -
-          python tools/safe-update/v1202-test1/patch_shell.py app
-          python - <<'PY'
-          import hashlib,json
-          from pathlib import Path
-          root=Path('app')
-          expected={
-            'coi-serviceworker.js':'8f0b0352b6971b4de72672e77a2023a3b571e10a5ff7f2ab952a623abc2df0ba',
-            'core.html':'a386362091c408a2d647219d9e3ee63dbd6a1dfbb1fea64a6d014e9d5e3324bc',
-            'index.html':'b126f1da5e68e9795fe8fd13903190d15b2ce6bc4758cd6a6aca2e9d678c84c5',
-            'recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
-            'recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
-            'test-photoquality/coi-serviceworker.js':'f9d7a944209ff387e9dcb7bbcb644ddb468ccda9dac8a113911289a8deb30454',
-            'test-photoquality/core.html':'405054d0d43e081b5fb837396a907c9a7376d94e47787c3d2c4fbe8a849c63b5',
-            'test-photoquality/index.html':'8bc5b46c7c0032e193610ff53913d2f279f195f9d1a392e611702b05429601b3',
-            'test-photoquality/recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
-            'test-photoquality/recognition-rules-v1184-r15.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
-            'test-photoquality/recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
-            'test-photoquality/version-v118-test.json':'de837dd46f8ee0a558823d2a653cb4a2f777447357efd8d9d5b2afa0f3828e60',
-            'version-v118-test.json':'31c32a5ecd5d0e9312e5caf121ccd74a705cf235e94a07481526052c6b479f71',
-          }
-          actual={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
-          assert actual==expected,(actual,expected)
-          print('PASS all 13 files match locally tested safe-update build; formal unchanged')
-          PY
-
-      - name: Stage 2.2 R2 top update status and same-version revision trial
-        run: |
-          set -euo pipefail
-          python - app <<'PY'
-          from pathlib import Path
-          import hashlib,json,re,subprocess,sys,tempfile
-          root=Path(sys.argv[1]);p=root/'test-photoquality'
-          before={f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
-          def once(s,a,b):
-           assert s.count(a)==1,(a[:100],s.count(a));return s.replace(a,b,1)
-          m=json.loads((p/'version-v118-test.json').read_text());assert m['version']=='1.20.2-test.1' and m['releaseRevision']=='v1202-update-r1' and m['shellRevision']=='v1202-shell-r1'
-          m.update(releaseRevision='v1202-update-r2',shellRevision='v1202-shell-r2')
-          s=(p/'index.html').read_text();s=once(s,'"releaseRevision":"v1202-update-r1"','"releaseRevision":"v1202-update-r2"');s=once(s,'"shellRevision":"v1202-shell-r1"','"shellRevision":"v1202-shell-r2"');s=once(s,'rev=v1202-shell-r1','rev=v1202-shell-r2')
-          css='''<style id="mp-update-top-r2">
-          body{display:flex;flex-direction:column}
-          #app{flex:1 1 0;min-height:0;height:auto!important}
-          #mpUpdateStatusV1202{box-sizing:border-box;flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:5px 8px;background:#e6f5ed;color:#176b56;border-bottom:1px solid #cfeadf;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
-          #mpUpdateStatusV1202[hidden],#mpUpdateStatusV1202 button[hidden]{display:none!important}
-          #mpUpdateStatusV1202 span{flex:1;min-width:0}
-          #mpUpdateStatusV1202 button{flex:0 0 auto;white-space:nowrap;border:1px solid #abd8c7;background:#d0ede2;color:#176b56;font:inherit;font-weight:600;border-radius:6px;padding:5px 8px;min-height:30px}
-          #mpUpdateStatusV1202 button:disabled{opacity:.65}
-          </style>'''
-          s=once(s,'<script id="mp-safe-update-v1202">',css+'\n<script id="mp-safe-update-v1202">')
-          a=s.index('function show(message,offer=false)');b=s.index('async function get(',a)
-          ui='''let feedbackTimer=null;
-          function cancelFeedback(){if(feedbackTimer!==null){clearTimeout(feedbackTimer);feedbackTimer=null;}}
-          function show(message,offer=false,transient=false){
-           const f=frame();if(!f?.parentNode)return;
-           cancelFeedback();let box=document.getElementById('mpUpdateStatusV1202');
-           if(!box){box=document.createElement('div');box.id='mpUpdateStatusV1202';const label=document.createElement('span');label.setAttribute('role','status');label.setAttribute('aria-live','polite');const button=document.createElement('button');button.textContent='应用更新';button.type='button';button.onclick=()=>apply();box.append(label,button);f.parentNode.insertBefore(box,f);}
-           box.firstChild.textContent=message;box.lastChild.hidden=!offer;box.lastChild.disabled=applying;box.hidden=false;
-           if(transient&&!offer)feedbackTimer=setTimeout(()=>{feedbackTimer=null;box.hidden=true;},4500);
-          }
-          function hide(){cancelFeedback();const b=document.getElementById('mpUpdateStatusV1202');if(b)b.hidden=true;}
-          '''
-          s=s[:a]+ui+s[b:]
-          s=once(s,"if(manual)show('当前无法在线检查更新。',!!pending)","if(manual)show('当前无法在线检查更新。',!!pending,true)")
-          s=once(s,'checking=true;lastCheck=Date.now();try{','checking=true;lastCheck=Date.now();if(manual)show(\'正在检查更新…\');try{')
-          s=once(s,"if(manual)show('当前已是最新资源 '+current.releaseRevision);else hide()","if(manual)show('当前已是最新资源 '+current.releaseRevision,false,true);else hide()")
-          s=once(s,"if(manual)show('更新配置无效，已保留当前版本。',!!pending)","if(manual)show('更新配置无效，已保留当前版本。',!!pending,true)")
-          s=once(s,"if(manual)show('检查更新失败，保留当前版本。',!!pending)","if(manual)show('检查更新失败，保留当前版本。',!!pending,true)")
-          s=once(s,'if(applying||!pending)return;','if(checking||applying||!pending)return;')
-          s=once(s,"const b=frame()?.contentDocument?.getElementById('mpUpdateStatusV1202');if(b)b.lastChild.disabled=false;","const b=document.getElementById('mpUpdateStatusV1202');if(b)b.lastChild.disabled=false;")
-          (p/'index.html').write_text(s,encoding='utf-8')
-          s=(p/'core.html').read_text();assert s.count('v1202-shell-r1')==4;s=s.replace('v1202-shell-r1','v1202-shell-r2');(p/'core.html').write_text(s,encoding='utf-8')
-          s=(p/'coi-serviceworker.js').read_text();s=once(s,'mingpai-shell-v1202-test1-r1','mingpai-shell-v1202-test1-r2');(p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
-          (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-          after={f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()};assert before.keys()==after.keys() and {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in ['index.html','core.html','coi-serviceworker.js','version-v118-test.json']}
-          for n in ['index.html','core.html','coi-serviceworker.js']:
-           s=(p/n).read_text();scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
-           for js in scripts:
-            if js.strip():
-             with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
-              f.write(js);f.flush();subprocess.run(['node','--check',f.name],check=True)
-          print('PASS R2 four test shell files only, unchanged runtime and rules, formal unchanged')
-          print(json.dumps(after,indent=2))
-          PY
-          (cd app && sha256sum -c <<'SUMS'
-          4b3d5cb16a28f000bf8850f3d2f33af073035d16356ffcb97434c01ecb8fa1fa  test-photoquality/version-v118-test.json
-          d73af2d75fa656844a778cbc577cb9694aebc5ad0cc5c2e85ef47362d2fd490d  test-photoquality/core.html
-          e1ece2df56f1ea8b7b4384827268cd36cca803f0a43fd1e4ead2d2f1d3f8f762  test-photoquality/coi-serviceworker.js
-          f0a963a9fe8dad9c501e799af52dadcdca25450783bf526cc56ed602eabbd15b  test-photoquality/index.html
-          SUMS
-          )
-
-      - name: Stage 2.2 final test - startup-only update and nameplate corrections
-        run: |
-          set -euo pipefail
-          input="$(mktemp --suffix=.mjs)"
-          trap 'rm -f "$input"' EXIT
-          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1202-update-test2.js' \
-            -o "$input"
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1202-update-test2.js' -o "$input"
           echo "cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0  $input" | sha256sum -c -
           node --check "$input"
-          python - app <<'PY'
-          from pathlib import Path
-          import hashlib,json,re,subprocess,sys,tempfile
-          root=Path(sys.argv[1]);p=root/'test-photoquality'
-          def hashes():
-              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
-          before=hashes()
-          def once(s,a,b):
-              assert s.count(a)==1,(a[:120],s.count(a))
-              return s.replace(a,b,1)
-          old=json.loads((p/'version-v118-test.json').read_text())
-          assert old['version']=='1.20.2-test.1' and old['releaseRevision']=='v1202-update-r2' and old['shellRevision']=='v1202-shell-r2'
-          assert old['mainJs']=='index-v1202-update-test1.js' and old['rulesSha256']=='6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18'
-          runtime='index-v1202-update-test2.js'
-          m=dict(old,version='1.20.2-test.2',releaseRevision='v1202-update-r3',shellRevision='v1202-shell-r3',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0')
-          s=(p/'index.html').read_text()
-          a=s.index('const current=')+len('const current=')
-          b=s.index(';\n',a)
-          assert json.loads(s[a:b])==old
-          s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
-          s=once(s,'v1.20.2-test.1 安全更新测试版','v1.20.2-test.2 阶段2.2收尾测试版')
-          s=once(s,'rev=v1202-shell-r2','rev=v1202-shell-r3')
-          a=s.index('// Trial interval: 5 minutes.')
-          b=s.index('function bind()',a)
-          s=s[:a]+'''// One startup check only. Never poll, retry on a timer, or auto-apply.
-          let pending=null,checking=false,applying=false,activity=0;
-          '''+s[b:]
-          s=once(s,'if(!manual&&lastCheck&&Date.now()-lastCheck<CHECK_INTERVAL_MS)return;','')
-          s=once(s,'checking=true;lastCheck=Date.now();','checking=true;')
-          a=s.index('function start(){const f=frame();if(f){f.addEventListener')
-          b=s.index('\n',a)
-          s=s[:a]+"function start(){const f=frame();if(f){f.addEventListener('load',bind);bind()}setTimeout(()=>probe(),8000);}"+s[b:]
-          js=re.search(r'<script id="mp-safe-update-v1202">([\s\S]*?)</script>',s).group(1)
-          assert not any(k in js for k in ['CHECK_INTERVAL_MS','BUSY_RETRY_MS','lastCheck','checkTimer','autoCheck','cancelScheduled','schedule(','setInterval','visibilitychange'])
-          assert js.count('setTimeout(()=>probe(),8000)')==1
-          assert js.count('window.mingpaiCheckUpdateV1202=()=>probe(true);')==1
-          assert 'button.onclick=()=>apply()' in js and js.count('location.replace(url.href)')==1
-          assert 'activity!==stamp' in js and 'if(checking||applying||!pending)return;' in js and 'await verifyRuntime(m)' in js and 'await verifyRules(m)' in js
-          (p/'index.html').write_text(s,encoding='utf-8')
-          s=(p/'core.html').read_text()
-          assert s.count(old['mainJs'])==2 and s.count(old['shellRevision'])==4
-          s=s.replace(old['mainJs'],runtime).replace(old['shellRevision'],m['shellRevision'])
-          s=once(s,'v1.20.2-test.1 安全更新测试版','v1.20.2-test.2 阶段2.2收尾测试版')
-          assert 'mp-crop-retry-v120116' in s and 'mp-photo-tabs-v120114' in s
-          (p/'core.html').write_text(s,encoding='utf-8')
-          s=(p/'coi-serviceworker.js').read_text()
-          s=once(s,'const APP_VERSION="1.20.2-test.1";','const APP_VERSION="1.20.2-test.2";')
-          s=once(s,'mingpai-shell-v1202-test1-r2','mingpai-shell-v1202-test2-r3')
-          (p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
-          (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-          after=hashes()
-          assert before.keys()==after.keys() and {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in ['index.html','core.html','coi-serviceworker.js','version-v118-test.json']}
-          for n in ['index.html','core.html','coi-serviceworker.js']:
-              s=(p/n).read_text()
-              scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
-              for script in scripts:
-                  if script.strip():
-                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
-                          f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
-          print('PASS final test route only, R2 guards and top status retained, startup-only check, rules and formal unchanged')
-          print(json.dumps(after,indent=2))
-          PY
-          node --input-type=module <<'JS'
-          import fs from 'node:fs';
-          import vm from 'node:vm';
-          import assert from 'node:assert/strict';
-          const dir='app/test-photoquality/';
-          const html=fs.readFileSync(dir+'index.html','utf8');
-          const manifest=JSON.parse(fs.readFileSync(dir+'version-v118-test.json','utf8'));
-          const js=html.match(/<script id="mp-safe-update-v1202">([\s\S]*?)<\/script>/)[1];
-          const timers=[],listeners=[],requests=[];
-          const context={
-            document:{readyState:'complete',hidden:false,visibilityState:'visible',getElementById:()=>null,addEventListener:(e)=>listeners.push(e)},
-            window:{addEventListener:(e)=>listeners.push(e)},
-            navigator:{onLine:true},AbortController,
-            setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},
-            clearTimeout:()=>{},
-            fetch:async (url)=>{requests.push(url);return {ok:true,json:async()=>manifest}}
-          };
-          vm.runInNewContext(js,context);
-          assert.equal(timers.length,1);
-          assert.equal(timers[0].delay,8000);
-          assert.deepEqual(listeners,[]);
-          await timers[0].fn();
-          assert.equal(requests.length,1);
-          assert.ok(!timers.slice(1).some(t=>t.delay===8000||t.delay===30000||t.delay===300000));
-          await context.window.mingpaiCheckUpdateV1202();
-          assert.equal(requests.length,2);
-          context.navigator.onLine=false;
-          await context.window.mingpaiCheckUpdateV1202();
-          assert.equal(requests.length,2);
-          console.log('PASS one startup check, manual check, offline check blocked; no poll or visibility/online trigger');
-          JS
-
-      - name: Promote accepted R3 to v1.20.2 formal
-        run: |
-          set -euo pipefail
-          python - app <<'PY'
-          from pathlib import Path
-          import hashlib,json,re,subprocess,sys,tempfile
-          root=Path(sys.argv[1]);p=root/'test-photoquality'
-          def hashes():
-              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
-          before=hashes()
-          def change(s,a,b,count=1):
-              assert s.count(a)==count,(a,s.count(a),count)
-              return s.replace(a,b)
-          # Prove that the frozen formal and test shells differed only by the
-          # route identifiers, title and formal migration flag before R3.
-          pinned='0da18f41b04c546c9799638b372f0ca286b8349d'
-          baseline_maps={
-              'index.html': [('v1.20.1 与正式版一致','v1.20.1 正式版',1),('mingpai-photoquality-open-upgrade-','mingpai-v1190-formal-open-upgrade-',1),('v1201-test-r1','v1201-formal-r1',1),('mingpai-photoquality-manifest-version','mingpai-v1190-formal-manifest-version',5)],
-              'core.html': [('1.20.1-test-r1','1.20.1-formal-r1',4),('mingpai-photoquality-coi-reload','mingpai-v1190-formal-coi-reload',1),('v1.20.1 与正式版一致','v1.20.1 正式版',1)],
-              'coi-serviceworker.js': [('mingpai-shell-v1201-test-r1','mingpai-shell-v1201-formal-r1',1)]
-          }
-          for n,pairs in baseline_maps.items():
-              s=subprocess.check_output(['git','show',pinned+':site-baseline/test-photoquality/'+n]).decode('utf-8')
-              for a,b,count in pairs:
-                  s=change(s,a,b,count)
-              assert s==(root/n).read_text(),n
-          old=json.loads((p/'version-v118-test.json').read_text())
-          assert old['version']=='1.20.2-test.2' and old['releaseRevision']=='v1202-update-r3' and old['shellRevision']=='v1202-shell-r3'
-          assert old['mainJs']=='index-v1202-update-test2.js' and old['runtimeFiles']==[old['mainJs']]
-          assert old['runtimeSha256']=='cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0'
-          assert old['rules']=='recognition-rules-v1184-r15.json' and old['rulesSha256']==before['recognition-rules-v1184.json']
-          m=dict(old,version='1.20.2',releaseRevision='v1202-formal-r1',shellRevision='v1202-formal-shell-r1')
-          s=(p/'index.html').read_text()
-          a=s.index('const current=')+len('const current=')
-          b=s.index(';\n',a)
-          assert json.loads(s[a:b])==old
-          s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
-          s=change(s,'v1.20.2-test.2 阶段2.2收尾测试版','v1.20.2 正式版')
-          s=change(s,'rev=v1202-shell-r3','rev='+m['shellRevision'])
-          assert 'mingpai-photoquality-' not in s
-          (root/'index.html').write_text(s,encoding='utf-8')
-          s=(p/'core.html').read_text()
-          s=change(s,old['shellRevision'],m['shellRevision'],4)
-          s=change(s,'mingpai-photoquality-coi-reload','mingpai-v1190-formal-coi-reload')
-          s=change(s,'v1.20.2-test.2 阶段2.2收尾测试版','v1.20.2 正式版')
-          assert 'mp-crop-retry-v120116' in s and 'mp-photo-tabs-v120114' in s
-          (root/'core.html').write_text(s,encoding='utf-8')
-          s=(p/'coi-serviceworker.js').read_text()
-          s=change(s,'const APP_VERSION="1.20.2-test.2";','const APP_VERSION="1.20.2";')
-          s=change(s,'mingpai-shell-v1202-test2-r3','mingpai-shell-v1202-formal-r1')
-          (root/'coi-serviceworker.js').write_text(s,encoding='utf-8')
-          # Keep the immutable r15 rule alias and original shared rule bytes.
-          rules=(p/m['rules']).read_bytes()
-          assert hashlib.sha256(rules).hexdigest()==m['rulesSha256']
-          assert rules==(root/'recognition-rules-v1184.json').read_bytes()
-          (root/m['rules']).write_bytes(rules)
-          (root/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-          after=hashes()
-          assert set(after)-set(before)=={m['rules']} and not set(before)-set(after)
-          assert {k for k in before if before[k]!=after[k]}=={'index.html','core.html','coi-serviceworker.js','version-v118-test.json'}
-          assert all(after[k]==v for k,v in before.items() if k.startswith('test-photoquality/'))
-          for n in ['index.html','core.html','coi-serviceworker.js']:
-              s=(root/n).read_text()
-              scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
-              for js in scripts:
-                  if js.strip():
-                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
-                          f.write(js);f.flush();subprocess.run(['node','--check',f.name],check=True)
-          assert 'mingpai-shell-v1202-formal-r1' in (root/'coi-serviceworker.js').read_text()
-          assert 'mingpai-shell-v1202-test2-r3' in (p/'coi-serviceworker.js').read_text()
-          # Both routes use exactly the accepted application code and data keys;
-          # only manifest, shell revision, title and route-specific reload flag differ.
-          print('PASS accepted R3 promoted, test route byte-identical, rules unchanged, formal shell/cache isolated')
-          print(json.dumps(after,indent=2))
-          PY
-          node --input-type=module <<'JS'
-          import fs from 'node:fs';
-          import vm from 'node:vm';
-          import assert from 'node:assert/strict';
-          const dir='app/';
-          const manifest=JSON.parse(fs.readFileSync(dir+'version-v118-test.json','utf8'));
-          const html=fs.readFileSync(dir+'index.html','utf8');
-          const js=html.match(/<script id="mp-safe-update-v1202">([\s\S]*?)<\/script>/)[1];
-          const timers=[],requests=[],listeners=[];
-          const context={
-            document:{readyState:'complete',hidden:false,visibilityState:'visible',getElementById:()=>null,addEventListener:e=>listeners.push(e)},
-            window:{addEventListener:e=>listeners.push(e)},
-            navigator:{onLine:true},AbortController,
-            setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},
-            clearTimeout:()=>{},
-            fetch:async url=>{requests.push(url);return {ok:true,json:async()=>manifest}}
-          };
-          vm.runInNewContext(js,context);
-          assert.equal(timers.length,1);
-          assert.equal(timers[0].delay,8000);
-          assert.deepEqual(listeners,[]);
-          await timers[0].fn();
-          assert.equal(requests.length,1);
-          await context.window.mingpaiCheckUpdateV1202();
-          assert.equal(requests.length,2);
-          assert.ok(!timers.slice(1).some(t=>[8000,30000,300000,3600000].includes(t.delay)));
-          context.navigator.onLine=false;
-          await context.window.mingpaiCheckUpdateV1202();
-          assert.equal(requests.length,2);
-          console.log('PASS formal one startup probe, manual probe, no poll and offline protection');
-          JS
-
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
           path: app
-
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: build

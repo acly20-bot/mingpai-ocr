@@ -1,19 +1,15 @@
-# 铭牌识别｜v1.20.0
+# 铭牌识别｜v1.20.2
 
-- [正式入口](https://acly20-bot.github.io/mingpai-ocr/)和[测试入口](https://acly20-bot.github.io/mingpai-ocr/test-photoquality/)均为 **v1.20.0**，使用同一个已验收的补拍主程序。
-- 发布提交：`80d220c1712a38962daee995991741d04706d833`；[GitHub Actions #404](https://github.com/acly20-bot/mingpai-ocr/actions/runs/47150474669)。
-- 拍照和快速审核均可补拍，每条记录一张主图和一张补图。单图识别保留；多图合并时保护手动修改，支持分段长编号及合并 OCR 原文。队列统计统一单行显示为“识别中0/等待0”。
-- 补拍专项已通过手机验收；三星 Z Flip4 的识别异常暂未解决。
+- [正式入口](https://acly20-bot.github.io/mingpai-ocr/)：v1.20.2；[测试入口](https://acly20-bot.github.io/mingpai-ocr/test-photoquality/)：v1.20.2-test.2 (R3)。两者共用同一个手机验收通过的 COS 主程序。
+- [正式发布 Actions](https://github.com/acly20-bot/mingpai-ocr/actions/runs/47501328776)，提交 `ebb5c6366162beba842684b394ca2a1c77847e48`；阶段 2.2 及正式版迁移实测均通过。
+- 版本检测：启动后延迟 8 秒检查一次、设置手动检查和手动安全应用；无运行期轮询、无空闲自动应用。
+- 支持主图/补图、叠图缩略图、快速审核、手动字段保护，修复制造号码相邻行与厂名候选；三星 Z Flip4 异常暂不测试。
 
-## 部署资源
+## 部署与回滚
 
-- GitHub Pages 发布入口、Service Worker、版本配置和共享识别规则 r15（100 条）。[发布工作流](.github/workflows/deploy-paddleocr.yml)从固定的完整基线 `4a1a352501a22b1eabfae5363297a6a5b08d353c` 构建。
-- 腾讯云 COS 主程序：`assets/index-v1200-multiphoto-test53.js`（文件名虽含 test，正式版也用它）；SHA-256：`76ae1086559e7fbc252a5d47f7f2bd28041d65c8e30ce6fff3390427fe97455f`。保留共享 OCR 模型、WASM、运行库和 Worker。
-- 普通浏览器导出保留 COS 模块 `assets/lims-export-v1190-test4.1.js`。飞书 SCF 未随本次发版更新：sync `v5.2.0-v119-test61`，export `v1.1.1-v1191-test42`。
-- 主图、补图与未确认记录按原流程保存在当前浏览器；版本升级无需清除浏览器数据。
-
-## 回滚和维护
-
-- 上一稳定正式版 v1.19.1：配置提交 `bc89161f07318f732abfd7bd77dc8896feb51f2a`，保留 COS `assets/index-B81hyAdU-v1191-date-test4.2.4-unified.js`。
-- 保留 v1.19.0 和 v1.18.7 的已有回滚资源、SCF 备份和固定构建基线。
-- `tools/multiphoto/merge.test.mjs` 和 `merge.mjs` 供当前发布工作流做回归检查。旧 test.2 打包源码保存在 `test/v1.20.0-test.2-cos`，不再留在 main。
+- [冻结基线](https://github.com/acly20-bot/mingpai-ocr/tree/release-baseline/v1202-verified) `d2cea2f07fa8229b31c440730effa54291aac525`，取自实际已验收 Pages 产物，14 文件 SHA-256 锁定。
+- [发布工作流](.github/workflows/deploy-paddleocr.yml) 只恢复固定基线、验证当前 COS 主程序及测试，不再执行历史补丁链。正式及测试入口缓存独立。
+- COS `assets/index-v1202-update-test2.js`，SHA-256 `cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0`；保留 OCR 模型、WASM、运行库、Worker、`lims-export-v1190-test4.1.js`。
+- 上一正式版回滚保留 `release-baseline/v1201-verified` 及 `index-v1201-stability-test1.4.js`；v1.20.0 R1 回滚保留 `release-baseline/v1200-r1-verified` 及 `index-v1200-multiphoto-r1.js`。历史基线和提交不改。
+- 飞书 SCF sync `v5.2.0-v119-test61`、export `v1.1.1-v1191-test42` 不变；保留 SCF 备份与多图回归测试。升级不清理浏览器数据。
+- 下一阶段：3 飞书同步与云端优化。
