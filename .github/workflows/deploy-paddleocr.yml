@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.1 formal / v1.20.2-test.2 R3)
+name: Deploy Mingpai OCR (v1.20.2 formal / v1.20.2-test.2 R3)
 
 # Stage 1: publish exact validated files. Historical patch pipeline is preserved
 # in rollback/v1200-r1-before-build-refactor. Never move the pinned baseline.
@@ -389,6 +389,113 @@ jobs:
           await context.window.mingpaiCheckUpdateV1202();
           assert.equal(requests.length,2);
           console.log('PASS one startup check, manual check, offline check blocked; no poll or visibility/online trigger');
+          JS
+
+      - name: Promote accepted R3 to v1.20.2 formal
+        run: |
+          set -euo pipefail
+          python - app <<'PY'
+          from pathlib import Path
+          import hashlib,json,re,subprocess,sys,tempfile
+          root=Path(sys.argv[1]);p=root/'test-photoquality'
+          def hashes():
+              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=hashes()
+          def change(s,a,b,count=1):
+              assert s.count(a)==count,(a,s.count(a),count)
+              return s.replace(a,b)
+          # Prove that the frozen formal and test shells differed only by the
+          # route identifiers, title and formal migration flag before R3.
+          pinned='0da18f41b04c546c9799638b372f0ca286b8349d'
+          baseline_maps={
+              'index.html': [('v1.20.1 与正式版一致','v1.20.1 正式版',1),('mingpai-photoquality-open-upgrade-','mingpai-v1190-formal-open-upgrade-',1),('v1201-test-r1','v1201-formal-r1',1),('mingpai-photoquality-manifest-version','mingpai-v1190-formal-manifest-version',5)],
+              'core.html': [('1.20.1-test-r1','1.20.1-formal-r1',4),('mingpai-photoquality-coi-reload','mingpai-v1190-formal-coi-reload',1),('v1.20.1 与正式版一致','v1.20.1 正式版',1)],
+              'coi-serviceworker.js': [('mingpai-shell-v1201-test-r1','mingpai-shell-v1201-formal-r1',1)]
+          }
+          for n,pairs in baseline_maps.items():
+              s=subprocess.check_output(['git','show',pinned+':site-baseline/test-photoquality/'+n]).decode('utf-8')
+              for a,b,count in pairs:
+                  s=change(s,a,b,count)
+              assert s==(root/n).read_text(),n
+          old=json.loads((p/'version-v118-test.json').read_text())
+          assert old['version']=='1.20.2-test.2' and old['releaseRevision']=='v1202-update-r3' and old['shellRevision']=='v1202-shell-r3'
+          assert old['mainJs']=='index-v1202-update-test2.js' and old['runtimeFiles']==[old['mainJs']]
+          assert old['runtimeSha256']=='cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0'
+          assert old['rules']=='recognition-rules-v1184-r15.json' and old['rulesSha256']==before['recognition-rules-v1184.json']
+          m=dict(old,version='1.20.2',releaseRevision='v1202-formal-r1',shellRevision='v1202-formal-shell-r1')
+          s=(p/'index.html').read_text()
+          a=s.index('const current=')+len('const current=')
+          b=s.index(';\n',a)
+          assert json.loads(s[a:b])==old
+          s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
+          s=change(s,'v1.20.2-test.2 阶段2.2收尾测试版','v1.20.2 正式版')
+          s=change(s,'rev=v1202-shell-r3','rev='+m['shellRevision'])
+          assert 'mingpai-photoquality-' not in s
+          (root/'index.html').write_text(s,encoding='utf-8')
+          s=(p/'core.html').read_text()
+          s=change(s,old['shellRevision'],m['shellRevision'],4)
+          s=change(s,'mingpai-photoquality-coi-reload','mingpai-v1190-formal-coi-reload')
+          s=change(s,'v1.20.2-test.2 阶段2.2收尾测试版','v1.20.2 正式版')
+          assert 'mp-crop-retry-v120116' in s and 'mp-photo-tabs-v120114' in s
+          (root/'core.html').write_text(s,encoding='utf-8')
+          s=(p/'coi-serviceworker.js').read_text()
+          s=change(s,'const APP_VERSION="1.20.2-test.2";','const APP_VERSION="1.20.2";')
+          s=change(s,'mingpai-shell-v1202-test2-r3','mingpai-shell-v1202-formal-r1')
+          (root/'coi-serviceworker.js').write_text(s,encoding='utf-8')
+          # Keep the immutable r15 rule alias and original shared rule bytes.
+          rules=(p/m['rules']).read_bytes()
+          assert hashlib.sha256(rules).hexdigest()==m['rulesSha256']
+          assert rules==(root/'recognition-rules-v1184.json').read_bytes()
+          (root/m['rules']).write_bytes(rules)
+          (root/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          after=hashes()
+          assert set(after)-set(before)=={m['rules']} and not set(before)-set(after)
+          assert {k for k in before if before[k]!=after[k]}=={'index.html','core.html','coi-serviceworker.js','version-v118-test.json'}
+          assert all(after[k]==v for k,v in before.items() if k.startswith('test-photoquality/'))
+          for n in ['index.html','core.html','coi-serviceworker.js']:
+              s=(root/n).read_text()
+              scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+              for js in scripts:
+                  if js.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                          f.write(js);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          assert 'mingpai-shell-v1202-formal-r1' in (root/'coi-serviceworker.js').read_text()
+          assert 'mingpai-shell-v1202-test2-r3' in (p/'coi-serviceworker.js').read_text()
+          # Both routes use exactly the accepted application code and data keys;
+          # only manifest, shell revision, title and route-specific reload flag differ.
+          print('PASS accepted R3 promoted, test route byte-identical, rules unchanged, formal shell/cache isolated')
+          print(json.dumps(after,indent=2))
+          PY
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const dir='app/';
+          const manifest=JSON.parse(fs.readFileSync(dir+'version-v118-test.json','utf8'));
+          const html=fs.readFileSync(dir+'index.html','utf8');
+          const js=html.match(/<script id="mp-safe-update-v1202">([\s\S]*?)<\/script>/)[1];
+          const timers=[],requests=[],listeners=[];
+          const context={
+            document:{readyState:'complete',hidden:false,visibilityState:'visible',getElementById:()=>null,addEventListener:e=>listeners.push(e)},
+            window:{addEventListener:e=>listeners.push(e)},
+            navigator:{onLine:true},AbortController,
+            setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},
+            clearTimeout:()=>{},
+            fetch:async url=>{requests.push(url);return {ok:true,json:async()=>manifest}}
+          };
+          vm.runInNewContext(js,context);
+          assert.equal(timers.length,1);
+          assert.equal(timers[0].delay,8000);
+          assert.deepEqual(listeners,[]);
+          await timers[0].fn();
+          assert.equal(requests.length,1);
+          await context.window.mingpaiCheckUpdateV1202();
+          assert.equal(requests.length,2);
+          assert.ok(!timers.slice(1).some(t=>[8000,30000,300000,3600000].includes(t.delay)));
+          context.navigator.onLine=false;
+          await context.window.mingpaiCheckUpdateV1202();
+          assert.equal(requests.length,2);
+          console.log('PASS formal one startup probe, manual probe, no poll and offline protection');
           JS
 
       - name: Upload verified site
