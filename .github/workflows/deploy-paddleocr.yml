@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.1 formal / v1.20.1-test.1.6)
+name: Deploy Mingpai OCR (v1.20.1 formal / v1.20.2-test.1)
 
 # Stage 1: publish exact validated files. Historical patch pipeline is preserved
 # in rollback/v1200-r1-before-build-refactor. Never move the pinned baseline.
@@ -183,6 +183,43 @@ jobs:
                       with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
                           f.write(js);f.flush();subprocess.run(['node','--check',f.name],check=True)
           print('PASS: thumbnail test only; all six formal files and both shared rules unchanged')
+          PY
+
+      - name: Verify safe-update runtime and build stage 2.2 test route
+        run: |
+          set -euo pipefail
+          input="$(mktemp --suffix=.mjs)"
+          trap 'rm -f "$input"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1202-update-test1.js' \
+            -o "$input"
+          echo "8541eb93727f984c532d4f0ee566903732798bb20492071a188fb51288b8574e  $input" | sha256sum -c -
+          node --check "$input"
+          echo "47993b35646826489e87bf95c742a07bd6cf4a857f9058a065b2544cfda7852e  tools/safe-update/v1202-test1/patch_shell.py" | sha256sum -c -
+          echo "90b021e5973ac4d62575587108a4fb2133f3ff91a2a6dde4107c11d7181124da  tools/safe-update/v1202-test1/update.js" | sha256sum -c -
+          python tools/safe-update/v1202-test1/patch_shell.py app
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          root=Path('app')
+          expected={
+            'coi-serviceworker.js':'8f0b0352b6971b4de72672e77a2023a3b571e10a5ff7f2ab952a623abc2df0ba',
+            'core.html':'a386362091c408a2d647219d9e3ee63dbd6a1dfbb1fea64a6d014e9d5e3324bc',
+            'index.html':'b126f1da5e68e9795fe8fd13903190d15b2ce6bc4758cd6a6aca2e9d678c84c5',
+            'recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
+            'recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
+            'test-photoquality/coi-serviceworker.js':'f9d7a944209ff387e9dcb7bbcb644ddb468ccda9dac8a113911289a8deb30454',
+            'test-photoquality/core.html':'405054d0d43e081b5fb837396a907c9a7376d94e47787c3d2c4fbe8a849c63b5',
+            'test-photoquality/index.html':'8bc5b46c7c0032e193610ff53913d2f279f195f9d1a392e611702b05429601b3',
+            'test-photoquality/recognition-rules-v1183.json':'8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e',
+            'test-photoquality/recognition-rules-v1184-r15.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
+            'test-photoquality/recognition-rules-v1184.json':'6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18',
+            'test-photoquality/version-v118-test.json':'de837dd46f8ee0a558823d2a653cb4a2f777447357efd8d9d5b2afa0f3828e60',
+            'version-v118-test.json':'31c32a5ecd5d0e9312e5caf121ccd74a705cf235e94a07481526052c6b479f71',
+          }
+          actual={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          assert actual==expected,(actual,expected)
+          print('PASS all 13 files match locally tested safe-update build; formal unchanged')
           PY
 
       - name: Upload verified site
