@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-rc.1)
+name: Deploy Mingpai OCR (v1.21.0 formal and test)
 # Publish the exact phone-verified release, not historical patch stages.
 on:
   push:
@@ -588,6 +588,74 @@ jobs:
           assert.equal(vm.runInNewContext(pattern).test(m.version),true);
           console.log('PASS weather bridge manual/cache/range guard and RC version pattern');
           JS
+      - name: Promote phone-accepted RC1 to v1.21.0 on both routes
+        run: |
+          set -euo pipefail
+          python - app <<'PY'
+          import hashlib,json,re,subprocess,sys,tempfile
+          from pathlib import Path
+          root=Path(sys.argv[1]);p=root/'test-photoquality'
+          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
+          def hashes():
+              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=hashes()
+          def change(s,a,b,count=1):
+              assert s.count(a)==count,(a[:120],s.count(a),count)
+              return s.replace(a,b)
+          old=json.loads((p/'version-v118-test.json').read_text())
+          assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.21.0-rc.1','v1210-rc1-r1','v1210-rc1-shell-r1')
+          assert old['mainJs']=='index-v1210-release-rc1.js'
+          assert old['runtimeSha256']=='b0a10be3d26486762dc2b5439b4d04364cb883cfad24a361c33bba23a8d077d2'
+          assert json.loads((root/'version-v118-test.json').read_text())['version']=='1.20.2'
+          accepted={n:(p/n).read_text() for n in names}
+          results=[]
+          for folder,kind,label,flag in [(root,'formal','v1.21.0 正式版','mingpai-v1190-formal-coi-reload'),(p,'test','v1.21.0 测试入口（正式同版）','mingpai-photoquality-coi-reload')]:
+              m=dict(old,version='1.21.0',releaseRevision='v1210-'+kind+'-r1',shellRevision='v1210-'+kind+'-shell-r1')
+              s=accepted['index.html']
+              a=s.index('const current=')+len('const current=')
+              b=s.index(';\n',a)
+              assert json.loads(s[a:b])==old
+              s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
+              s=change(s,'v1.21.0-rc.1 正式发布候选版',label)
+              s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
+              assert s.count('mingpaiBatchTopWeatherV121')==1
+              assert s.count('mp-dock-input-v121')==1
+              assert "const wanted=(blocked||v121DockInput.hidden())?'none':'grid';" in s
+              js=re.search(r'<script id="mp-safe-update-v1202">([\s\S]*?)</script>',s).group(1)
+              assert js.count('setTimeout(()=>probe(),8000)')==1
+              assert js.count('window.mingpaiCheckUpdateV1202=()=>probe(true);')==1
+              assert 'setInterval' not in js and 'activity!==stamp' in js and 'await verifyRuntime(m)' in js
+              assert json.loads(js.split('const current=',1)[1].split(';\n',1)[0])==m
+              (folder/'index.html').write_text(s,encoding='utf-8')
+              s=change(accepted['core.html'],old['shellRevision'],m['shellRevision'],4)
+              s=change(s,'v1.21.0-rc.1 正式发布候选版',label)
+              s=change(s,"const FLAG='mingpai-photoquality-coi-reload';","const FLAG='"+flag+"';")
+              assert 'mp-batch-input-done-v121' in s and 'mp-crop-retry-v120116' in s and 'mp-photo-tabs-v120114' in s
+              assert s.count(m['mainJs'])==2
+              (folder/'core.html').write_text(s,encoding='utf-8')
+              s=change(accepted['coi-serviceworker.js'],'const APP_VERSION="1.21.0-rc.1";','const APP_VERSION="1.21.0";')
+              s=change(s,'mingpai-shell-v1210-rc1-test-r1','mingpai-shell-v1210-'+kind+'-r1')
+              (folder/'coi-serviceworker.js').write_text(s,encoding='utf-8')
+              (folder/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+              # Verify route-specific values are the only changes to the accepted shell.
+              for n in names[:3]:
+                  s=(folder/n).read_text()
+                  assert old['shellRevision'] not in s
+                  scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+                  for script in scripts:
+                      if script.strip():
+                          with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as tmp:
+                              tmp.write(script);tmp.flush();subprocess.run(['node','--check',tmp.name],check=True)
+              assert all(m[k]==old[k] for k in ['mainJs','runtimeFiles','runtimeSha256','rules','rulesSha256','rulesVersion'])
+              results.append(m)
+          a,b=results
+          assert {k for k in a if a[k]!=b[k]}=={'releaseRevision','shellRevision'}
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}==set(names+['test-photoquality/'+n for n in names])
+          print('PASS formal/test use exact phone-accepted runtime and shell behavior; independent release revisions, shell caches and COI flags; rules unchanged')
+          print(json.dumps(after,indent=2))
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
