@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.2.2)
+name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-rc.1)
 # Publish the exact phone-verified release, not historical patch stages.
 on:
   push:
@@ -84,15 +84,9 @@ jobs:
             'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1202-update-test2.js' -o "$input"
           echo "cfd7e6c31cd9845273e05ff39a87a19db16ce3e0e4f495eeea7ed311015158a0  $input" | sha256sum -c -
           node --check "$input"
-      - name: Stage 3.1 - verify COS sync protocol and publish test route only
+      - name: Restore accepted stage 3.1 test shell (no intermediate COS fetch)
         run: |
           set -euo pipefail
-          input="$(mktemp --suffix=.mjs)"
-          trap 'rm -f "$input"' EXIT
-          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1210-stage31-test1.js' -o "$input"
-          echo "411f3164aee1cadcadb3e29daa5fc49ac5766cdbbedffae43f39ee3c4c71031a  $input" | sha256sum -c -
-          node --check "$input"
           python - app <<'PY'
           import hashlib,json,re,subprocess,sys,tempfile
           from pathlib import Path
@@ -315,22 +309,13 @@ jobs:
           t.focus(a);t.desktop();assert.equal(t.guard.hidden(),false,'desktop unaffected');
           console.log('PASS 20 mobile text-focus/keyboard/modal and scroll state assertions');
           JS
-      - name: Stage 3.3 - verify combined candidate and switch test route
+      - name: Restore accepted stage 3.3 test shell (no intermediate COS fetch)
         run: |
           set -euo pipefail
-          input="$(mktemp --suffix=.mjs)"
-          trap 'rm -f "$input"' EXIT
-          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1210-stage33-test2.js' -o "$input"
-          echo "0b1e204c8b0a965a5da2eb1a58f0ffed0b309e9c6d1c5e909e0808b8309f3df9  $input" | sha256sum -c -
-          node --check "$input"
-          python - app "$input" <<'PY'
+          python - app <<'PY'
           import hashlib,json,re,subprocess,sys,tempfile
           from pathlib import Path
           root=Path(sys.argv[1]);p=root/'test-photoquality'
-          source=Path(sys.argv[2]).read_text()
-          for symbol in ['v12133BatchDialog','v12133InstallBatch','v12133Patch','v12133Values','v121TrackClear','v121Mutate']:
-              assert symbol in source,symbol
           def hashes():
               return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
           before=hashes()
@@ -500,6 +485,108 @@ jobs:
           assert.equal(key(date),0);assert.equal(date.blurred,0);
           assert.equal(opts[0].childList,true);assert.equal(opts[0].subtree,undefined);
           console.log('PASS batch input done hint, Enter blur, composition and non-text isolation');
+          JS
+      - name: Stage 3 release candidate - verify COS and enable batch top defaults
+        run: |
+          set -euo pipefail
+          input="$(mktemp --suffix=.mjs)"
+          trap 'rm -f "$input"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1210-release-rc1.js' -o "$input"
+          echo "b0a10be3d26486762dc2b5439b4d04364cb883cfad24a361c33bba23a8d077d2  $input" | sha256sum -c -
+          node --check "$input"
+          python - app "$input" <<'PY'
+          import hashlib,json,re,subprocess,sys,tempfile
+          from pathlib import Path
+          root=Path(sys.argv[1]);p=root/'test-photoquality'
+          source=Path(sys.argv[2]).read_text()
+          for symbol in ['v12134BatchTop','mingpaiBatchTopWeatherV121','v12133OpenBatch','v121TrackClear','v121Mutate']:
+              assert symbol in source,symbol
+          def hashes():
+              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=hashes()
+          def change(s,a,b,count=1):
+              assert s.count(a)==count,(a[:120],s.count(a),count)
+              return s.replace(a,b)
+          old=json.loads((p/'version-v118-test.json').read_text())
+          assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.21.0-test.2.2','v1210-stage33-r3','v1210-stage33-shell-r3')
+          assert old['mainJs']=='index-v1210-stage33-test2.1.js'
+          runtime='index-v1210-release-rc1.js'
+          m=dict(old,version='1.21.0-rc.1',publishedAt='2026-12-07',releaseRevision='v1210-rc1-r1',shellRevision='v1210-rc1-shell-r1',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='b0a10be3d26486762dc2b5439b4d04364cb883cfad24a361c33bba23a8d077d2')
+          s=(p/'index.html').read_text()
+          a=s.index('const current=')+len('const current=')
+          b=s.index(';\n',a)
+          assert json.loads(s[a:b])==old
+          s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
+          s=change(s,'v1.21.0-test.2.2 批量修改收尾测试版','v1.21.0-rc.1 正式发布候选版')
+          s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
+          s=change(s,r'/^\d+(?:\.\d+){2}(?:-test(?:\.\d+)+)?$/',r'/^\d+(?:\.\d+){2}(?:-(?:test|rc)(?:\.\d+)+)?$/')
+          bridge=r'''  // v1.21 batch top weather bridge: update only the top default, not records.
+            d.defaultView.mingpaiBatchTopWeatherV121=(temperature,humidity)=>{
+              const next={...(currentWeather||{}),temperature:numeric(temperature),humidity:numeric(humidity),savedAt:Date.now(),manual:true,dateKey:weatherDate()};
+              if(!validWeather(next))return false;
+              localStorage.setItem(WEATHER_KEY,JSON.stringify(next));
+              weatherSeq++;weatherForcePending=false;
+              currentWeather=next;
+              installWeatherChip();
+              setWeatherButton('manual','人工填写温湿度优先，点击↻可获取天气值');
+              return true;
+            };
+          '''
+          anchor='  loadWeatherCache(); installWeatherChip(); refreshWeather(false);'
+          s=change(s,anchor,bridge+anchor)
+          assert s.count('mingpaiBatchTopWeatherV121')==1
+          assert s.count('mp-dock-input-v121')==1
+          assert "const wanted=(blocked||v121DockInput.hidden())?'none':'grid';" in s
+          js=re.search(r'<script id="mp-safe-update-v1202">([\s\S]*?)</script>',s).group(1)
+          assert js.count('setTimeout(()=>probe(),8000)')==1
+          assert js.count('window.mingpaiCheckUpdateV1202=()=>probe(true);')==1
+          assert 'setInterval' not in js and 'activity!==stamp' in js and 'await verifyRuntime(m)' in js
+          assert json.loads(js.split('const current=',1)[1].split(';\n',1)[0])==m
+          (p/'index.html').write_text(s,encoding='utf-8')
+          s=(p/'core.html').read_text()
+          s=change(s,old['mainJs'],runtime,2)
+          s=change(s,old['shellRevision'],m['shellRevision'],4)
+          s=change(s,'v1.21.0-test.2.2 批量修改收尾测试版','v1.21.0-rc.1 正式发布候选版')
+          assert 'mp-batch-input-done-v121' in s and 'mp-crop-retry-v120116' in s and 'mp-photo-tabs-v120114' in s
+          (p/'core.html').write_text(s,encoding='utf-8')
+          s=(p/'coi-serviceworker.js').read_text()
+          s=change(s,'const APP_VERSION="1.21.0-test.2.2";','const APP_VERSION="1.21.0-rc.1";')
+          s=change(s,'mingpai-shell-v1210-stage33-test-r3','mingpai-shell-v1210-rc1-test-r1')
+          (p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
+          (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in ['index.html','core.html','coi-serviceworker.js','version-v118-test.json']}
+          assert all(m[k]==old[k] for k in ['rules','rulesSha256','rulesVersion'])
+          for n in ['index.html','core.html','coi-serviceworker.js']:
+              s=(p/n).read_text()
+              assert 'index-v1210-stage31-test1.js' not in s and 'index-v1210-stage33-test2.js' not in s
+              scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+              for script in scripts:
+                  if script.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                          f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          print('PASS RC1 test-only update; verified runtime; old intermediate COS files no longer required')
+          PY
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const html=fs.readFileSync('app/test-photoquality/index.html','utf8');
+          const start=html.indexOf('d.defaultView.mingpaiBatchTopWeatherV121='),end=html.indexOf('loadWeatherCache(); installWeatherChip(); refreshWeather(false);',start);
+          assert(start>=0&&end>start);
+          let saved=null,draw=0;
+          const context={d:{defaultView:{}},currentWeather:{manual:false},numeric:v=>String(v??'').trim()===''?null:Number(v),weatherDate:()=> '2026-12-07',validWeather:w=>w.temperature!==null&&w.temperature>=-100&&w.temperature<=70&&w.humidity!==null&&w.humidity>=0&&w.humidity<=100,localStorage:{setItem(k,v){saved=JSON.parse(v)}},WEATHER_KEY:'weather',weatherSeq:4,weatherForcePending:true,installWeatherChip:()=>draw++,setWeatherButton:()=>{}};
+          vm.runInNewContext(html.slice(start,end),context);
+          const fn=context.d.defaultView.mingpaiBatchTopWeatherV121;
+          assert.equal(fn(26.5,55),true);assert.equal(saved.temperature,26.5);assert.equal(saved.humidity,55);assert.equal(saved.manual,true);assert.equal(saved.dateKey,'2026-12-07');assert.equal(context.weatherSeq,5);assert.equal(context.weatherForcePending,false);assert.equal(draw,1);
+          assert.equal(fn(25,101),false);assert.equal(draw,1);assert.equal(context.weatherSeq,5);
+          const script=html.match(/<script id="mp-safe-update-v1202">([\s\S]*?)<\/script>/)[1];
+          const m=JSON.parse(script.split('const current=')[1].split(';\n')[0]);
+          const pattern=script.match(/typeof m\.version==='string'&&(.+?)\.test\(m\.version\)/)[1];
+          assert.equal(vm.runInNewContext(pattern).test(m.version),true);
+          console.log('PASS weather bridge manual/cache/range guard and RC version pattern');
           JS
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
