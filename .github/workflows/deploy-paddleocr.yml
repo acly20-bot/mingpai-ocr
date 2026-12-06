@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.1.1)
+name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.1.2)
 # Publish the exact phone-verified release, not historical patch stages.
 on:
   push:
@@ -146,7 +146,7 @@ jobs:
           print('PASS stage 3.1 test route only, formal and rules byte-identical, accepted startup-only update retained')
           print(json.dumps(after,indent=2))
           PY
-      - name: Stage 3.1 R2 - hide mobile dock during text input
+      - name: Stage 3.1 R3 - distinguish text editing from scrolling
         run: |
           set -euo pipefail
           python - app <<'PY'
@@ -161,13 +161,13 @@ jobs:
               return s.replace(a,b)
           old=json.loads((p/'version-v118-test.json').read_text())
           assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.21.0-test.1','v1210-stage31-r1','v1210-stage31-shell-r1')
-          m=dict(old,version='1.21.0-test.1.1',releaseRevision='v1210-stage31-r2',shellRevision='v1210-stage31-shell-r2')
+          m=dict(old,version='1.21.0-test.1.2',releaseRevision='v1210-stage31-r3',shellRevision='v1210-stage31-shell-r3')
           s=(p/'index.html').read_text()
           a=s.index('const current=')+len('const current=')
           b=s.index(';\n',a)
           assert json.loads(s[a:b])==old
           s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
-          s=change(s,'v1.21.0-test.1 飞书同步测试版','v1.21.0-test.1.1 输入快捷栏优化测试版')
+          s=change(s,'v1.21.0-test.1 飞书同步测试版','v1.21.0-test.1.2 输入快捷栏优化测试版')
           s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
           # Reuse the existing modal dock guard, rather than adding a competing
           # style writer. Top-level visualViewport matters because core is an iframe.
@@ -188,7 +188,7 @@ jobs:
               const reduced=v=>baseline.h-v.h>=Math.max(100,baseline.h*.15);
               function update(){v118ModalDockGuard();}
               function focus(el){
-                if(!mobile()||!textInput(el))return;
+                if(!mobile()||!textInput(el)||el!==d.activeElement)return;
                 clearTimeout(blurTimer);
                 if(active!==el||dismissed){
                   if(!active){const v=viewport();if(!reduced(v))baseline=v;}
@@ -212,20 +212,22 @@ jobs:
                 if(Math.abs(v.w-baseline.w)>60){
                   baseline=v;sawKeyboard=false;update();return;
                 }
+                if(active&&active!==d.activeElement){active=null;dismissed=false;sawKeyboard=false;update();}
                 if(!active){if(v.h>=baseline.h-60)baseline=v;return;}
                 if(reduced(v)){sawKeyboard=true;dismissed=false;update();}
                 else if(sawKeyboard&&baseline.h-v.h<65){
                   sawKeyboard=false;dismissed=true;baseline=v;update();
                 }
               }
-              function pointer(e){if(textInput(e.target))focus(e.target);}
+              // Never react to touchstart/pointerdown: these also start scroll gestures.
+              // A genuine click on the already focused field can reopen the keyboard.
+              function click(e){if(e.isTrusted&&e.target===d.activeElement)focus(e.target);}
               function onFocus(e){focus(e.target);}
               function onVisibility(){if(!d.hidden){resize();if(!textInput(d.activeElement))release();}}
               function input(e){if(e.target===active&&dismissed){dismissed=false;update();}}
               d.addEventListener('focusin',onFocus,true);
               d.addEventListener('focusout',release,true);
-              d.addEventListener('pointerdown',pointer,true);
-              d.addEventListener('touchstart',pointer,{capture:true,passive:true});
+              d.addEventListener('click',click,true);
               d.addEventListener('input',input,true);
               d.addEventListener('visibilitychange',onVisibility);
               outer.addEventListener('resize',resize);
@@ -234,7 +236,7 @@ jobs:
               // Remove outer listeners when the iframe document is replaced.
               w.addEventListener('pagehide',()=>{clearTimeout(blurTimer);outer.removeEventListener('resize',resize);outer.visualViewport?.removeEventListener('resize',resize);},{once:true});
               return {
-                hidden:()=>mobile()&&!!active&&active.isConnected!==false&&!dismissed,
+                hidden:()=>mobile()&&!!active&&active===d.activeElement&&textInput(active)&&active.isConnected!==false&&!dismissed,
                 reconcile:()=>{if(textInput(d.activeElement))focus(d.activeElement);}
               };
             })();
@@ -243,15 +245,17 @@ jobs:
           s=change(s,"const wanted=blocked?'none':'grid';","const wanted=(blocked||v121DockInput.hidden())?'none':'grid';")
           s=change(s,'  v118ModalDockGuard();\n\n  let v118UiFixTimer=0;', '  v118ModalDockGuard();\n  v121DockInput.reconcile();\n\n  let v118UiFixTimer=0;')
           assert s.count('mp-dock-input-v121')==1
+          assert "d.addEventListener('pointerdown',pointer,true)" not in s
+          assert "d.addEventListener('touchstart',pointer," not in s
           assert s.count("const wanted=(blocked||v121DockInput.hidden())?'none':'grid';")==1
           (p/'index.html').write_text(s,encoding='utf-8')
           s=(p/'core.html').read_text()
           s=change(s,old['shellRevision'],m['shellRevision'],4)
-          s=change(s,'v1.21.0-test.1 飞书同步测试版','v1.21.0-test.1.1 输入快捷栏优化测试版')
+          s=change(s,'v1.21.0-test.1 飞书同步测试版','v1.21.0-test.1.2 输入快捷栏优化测试版')
           (p/'core.html').write_text(s,encoding='utf-8')
           s=(p/'coi-serviceworker.js').read_text()
-          s=change(s,'const APP_VERSION="1.21.0-test.1";','const APP_VERSION="1.21.0-test.1.1";')
-          s=change(s,'mingpai-shell-v1210-stage31-test-r1','mingpai-shell-v1210-stage31-test-r2')
+          s=change(s,'const APP_VERSION="1.21.0-test.1";','const APP_VERSION="1.21.0-test.1.2";')
+          s=change(s,'mingpai-shell-v1210-stage31-test-r1','mingpai-shell-v1210-stage31-test-r3')
           (p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
           (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
           after=hashes()
@@ -286,15 +290,22 @@ jobs:
             const focus=x=>{d.activeElement=x;listeners.get('focusin')({target:x})};
             const blur=()=>{d.activeElement=null;listeners.get('focusout')({});for(const [id,f] of [...timers]){timers.delete(id);f()}};
             const resize=h=>{vv.height=h;vvListeners.get('resize')()};
-            return {el,focus,blur,resize,get:()=>dock,modal:x=>{modal=x;context.v118ModalDockGuard()},pointer:x=>listeners.get('pointerdown')({target:x}),desktop:()=>{small=false;outerListeners.get('resize')()},guard:context.guard};
+            return {el,focus,blur,resize,get:()=>dock,modal:x=>{modal=x;context.v118ModalDockGuard()},click:(x,trusted=true)=>listeners.get('click')({target:x,isTrusted:trusted}),gesture:x=>{for(const type of ['pointerdown','touchstart','pointermove','touchmove','pointercancel','touchcancel','pointerup','touchend','scroll'])listeners.get(type)?.({target:x,isTrusted:true})},desktop:()=>{small=false;outerListeners.get('resize')()},guard:context.guard};
           }
           const t=setup(),a=t.el(),b=t.el();
           t.focus(a);assert.equal(t.get(),'none','text focus hides immediately');
           t.resize(480);assert.equal(t.get(),'none','keyboard open');
           t.focus(b);assert.equal(t.get(),'none','field switch does not flash');
           t.resize(800);assert.equal(t.get(),'grid','keyboard closes with focus retained');
-          t.pointer(b);assert.equal(t.get(),'none','tap focused field again');
+          t.gesture(b);assert.equal(t.get(),'grid','scroll on retained-focus field after keyboard dismissal');
+          t.click(b,false);assert.equal(t.get(),'grid','synthetic click ignored');
+          t.click(b);assert.equal(t.get(),'none','genuine tap on focused field again');
           t.blur();assert.equal(t.get(),'grid','blur restores');
+          t.gesture(a);assert.equal(t.get(),'grid','scroll from unfocused text input');
+          t.click(a);assert.equal(t.get(),'grid','click without real focus cannot hide');
+          t.resize(740);assert.equal(t.get(),'grid','browser toolbar resize without focus');
+          t.resize(800);assert.equal(t.get(),'grid','browser toolbar restored');
+          t.gesture(b);assert.equal(t.get(),'grid','repeated scroll on another input');
           t.focus(t.el('checkbox'));assert.equal(t.get(),'grid','checkbox excluded');
           t.focus(t.el('date'));assert.equal(t.get(),'grid','date excluded');
           t.focus(t.el('text',{readOnly:true}));assert.equal(t.get(),'grid','readonly excluded');
@@ -302,7 +313,7 @@ jobs:
           t.focus(a);t.modal(true);t.blur();assert.equal(t.get(),'none','modal remains hidden on blur');
           t.modal(false);assert.equal(t.get(),'grid','modal close restores');
           t.focus(a);t.desktop();assert.equal(t.guard.hidden(),false,'desktop unaffected');
-          console.log('PASS 13 mobile text-focus/keyboard/modal state assertions');
+          console.log('PASS 20 mobile text-focus/keyboard/modal and scroll state assertions');
           JS
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
