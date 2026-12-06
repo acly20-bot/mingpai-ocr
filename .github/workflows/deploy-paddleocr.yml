@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.1.2)
+name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.2)
 # Publish the exact phone-verified release, not historical patch stages.
 on:
   push:
@@ -315,6 +315,76 @@ jobs:
           t.focus(a);t.desktop();assert.equal(t.guard.hidden(),false,'desktop unaffected');
           console.log('PASS 20 mobile text-focus/keyboard/modal and scroll state assertions');
           JS
+      - name: Stage 3.3 - verify combined candidate and switch test route
+        run: |
+          set -euo pipefail
+          input="$(mktemp --suffix=.mjs)"
+          trap 'rm -f "$input"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1210-stage33-test2.js' -o "$input"
+          echo "0b1e204c8b0a965a5da2eb1a58f0ffed0b309e9c6d1c5e909e0808b8309f3df9  $input" | sha256sum -c -
+          node --check "$input"
+          python - app "$input" <<'PY'
+          import hashlib,json,re,subprocess,sys,tempfile
+          from pathlib import Path
+          root=Path(sys.argv[1]);p=root/'test-photoquality'
+          source=Path(sys.argv[2]).read_text()
+          for symbol in ['v12133BatchDialog','v12133InstallBatch','v12133Patch','v12133Values','v121TrackClear','v121Mutate']:
+              assert symbol in source,symbol
+          def hashes():
+              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=hashes()
+          def change(s,a,b,count=1):
+              assert s.count(a)==count,(a[:120],s.count(a),count)
+              return s.replace(a,b)
+          old=json.loads((p/'version-v118-test.json').read_text())
+          assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.21.0-test.1.2','v1210-stage31-r3','v1210-stage31-shell-r3')
+          assert old['mainJs']=='index-v1210-stage31-test1.js'
+          runtime='index-v1210-stage33-test2.js'
+          m=dict(old,version='1.21.0-test.2',publishedAt='2026-12-06',releaseRevision='v1210-stage33-r1',shellRevision='v1210-stage33-shell-r1',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='0b1e204c8b0a965a5da2eb1a58f0ffed0b309e9c6d1c5e909e0808b8309f3df9')
+          s=(p/'index.html').read_text()
+          a=s.index('const current=')+len('const current=')
+          b=s.index(';\n',a)
+          assert json.loads(s[a:b])==old
+          s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
+          s=change(s,'v1.21.0-test.1.2 输入快捷栏优化测试版','v1.21.0-test.2 批量修改与知识库优化测试版')
+          s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
+          assert s.count('mp-dock-input-v121')==1
+          assert "d.addEventListener('pointerdown',pointer,true)" not in s
+          assert "d.addEventListener('touchstart',pointer," not in s
+          assert "const wanted=(blocked||v121DockInput.hidden())?'none':'grid';" in s
+          js=re.search(r'<script id="mp-safe-update-v1202">([\s\S]*?)</script>',s).group(1)
+          assert js.count('setTimeout(()=>probe(),8000)')==1
+          assert js.count('window.mingpaiCheckUpdateV1202=()=>probe(true);')==1
+          assert 'CHECK_INTERVAL_MS' not in js and 'setInterval' not in js and 'autoCheck' not in js
+          assert 'activity!==stamp' in js and 'await verifyRuntime(m)' in js
+          assert json.loads(js.split('const current=',1)[1].split(';\n',1)[0])==m
+          (p/'index.html').write_text(s,encoding='utf-8')
+          s=(p/'core.html').read_text()
+          s=change(s,old['mainJs'],runtime,2)
+          s=change(s,old['shellRevision'],m['shellRevision'],4)
+          s=change(s,'v1.21.0-test.1.2 输入快捷栏优化测试版','v1.21.0-test.2 批量修改与知识库优化测试版')
+          assert 'mp-crop-retry-v120116' in s and 'mp-photo-tabs-v120114' in s
+          (p/'core.html').write_text(s,encoding='utf-8')
+          s=(p/'coi-serviceworker.js').read_text()
+          s=change(s,'const APP_VERSION="1.21.0-test.1.2";','const APP_VERSION="1.21.0-test.2";')
+          s=change(s,'mingpai-shell-v1210-stage31-test-r3','mingpai-shell-v1210-stage33-test-r1')
+          (p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
+          (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in ['index.html','core.html','coi-serviceworker.js','version-v118-test.json']}
+          assert all(m[k]==old[k] for k in ['rules','rulesSha256','rulesVersion'])
+          for n in ['index.html','core.html','coi-serviceworker.js']:
+              s=(p/n).read_text()
+              scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+              for script in scripts:
+                  if script.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                          f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          print('PASS stage 3.3 test-only publication; accepted dock fixes and startup-only update retained, formal and rules unchanged')
+          print(json.dumps(after,indent=2))
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
