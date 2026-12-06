@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.2.1)
+name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.2.2)
 # Publish the exact phone-verified release, not historical patch stages.
 on:
   push:
@@ -385,7 +385,7 @@ jobs:
           print('PASS stage 3.3 test-only publication; accepted dock fixes and startup-only update retained, formal and rules unchanged')
           print(json.dumps(after,indent=2))
           PY
-      - name: Stage 3.3 R2 - verify direct batch confirmation candidate
+      - name: Stage 3.3 R3 - batch input keyboard completion
         run: |
           set -euo pipefail
           input="$(mktemp --suffix=.mjs)"
@@ -411,13 +411,13 @@ jobs:
           assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.21.0-test.2','v1210-stage33-r1','v1210-stage33-shell-r1')
           assert old['mainJs']=='index-v1210-stage33-test2.js'
           runtime='index-v1210-stage33-test2.1.js'
-          m=dict(old,version='1.21.0-test.2.1',releaseRevision='v1210-stage33-r2',shellRevision='v1210-stage33-shell-r2',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='22ef0d22fa01f35c674bdde758dac70e87db16ec89002125380c7957080ac61a')
+          m=dict(old,version='1.21.0-test.2.2',releaseRevision='v1210-stage33-r3',shellRevision='v1210-stage33-shell-r3',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='22ef0d22fa01f35c674bdde758dac70e87db16ec89002125380c7957080ac61a')
           s=(p/'index.html').read_text()
           a=s.index('const current=')+len('const current=')
           b=s.index(';\n',a)
           assert json.loads(s[a:b])==old
           s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
-          s=change(s,'v1.21.0-test.2 批量修改与知识库优化测试版','v1.21.0-test.2.1 批量修改收尾测试版')
+          s=change(s,'v1.21.0-test.2 批量修改与知识库优化测试版','v1.21.0-test.2.2 批量修改收尾测试版')
           s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
           assert s.count('mp-dock-input-v121')==1
           assert "const wanted=(blocked||v121DockInput.hidden())?'none':'grid';" in s
@@ -430,12 +430,35 @@ jobs:
           s=(p/'core.html').read_text()
           s=change(s,old['mainJs'],runtime,2)
           s=change(s,old['shellRevision'],m['shellRevision'],4)
-          s=change(s,'v1.21.0-test.2 批量修改与知识库优化测试版','v1.21.0-test.2.1 批量修改收尾测试版')
+          s=change(s,'v1.21.0-test.2 批量修改与知识库优化测试版','v1.21.0-test.2.2 批量修改收尾测试版')
           assert 'mp-crop-retry-v120116' in s and 'mp-photo-tabs-v120114' in s
+          helper=r'''<script id="mp-batch-input-done-v121">
+          (()=>{
+            'use strict';
+            const selector='#v12133BatchDialog input[data-key][type="text"]';
+            const prepare=el=>{el.setAttribute('enterkeyhint','done');};
+            const scan=()=>{document.querySelectorAll(selector).forEach(prepare);};
+            // The dialog is appended directly to body, so a shallow observer is enough.
+            const observer=new MutationObserver(records=>{
+              if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1&&n.id==='v12133BatchDialog')))scan();
+            });
+            observer.observe(document.body,{childList:true});
+            scan();
+            document.addEventListener('focusin',e=>{if(e.target.matches?.(selector))prepare(e.target);},true);
+            document.addEventListener('keydown',e=>{
+              if(e.key!=='Enter'||e.isComposing||e.keyCode===229||!e.target.matches?.(selector))return;
+              e.preventDefault();
+              e.target.blur();
+            },true);
+          })();
+          </script>
+          '''
+          s=change(s,'</body>',helper+'</body>')
+          assert s.count('mp-batch-input-done-v121')==1
           (p/'core.html').write_text(s,encoding='utf-8')
           s=(p/'coi-serviceworker.js').read_text()
-          s=change(s,'const APP_VERSION="1.21.0-test.2";','const APP_VERSION="1.21.0-test.2.1";')
-          s=change(s,'mingpai-shell-v1210-stage33-test-r1','mingpai-shell-v1210-stage33-test-r2')
+          s=change(s,'const APP_VERSION="1.21.0-test.2";','const APP_VERSION="1.21.0-test.2.2";')
+          s=change(s,'mingpai-shell-v1210-stage33-test-r1','mingpai-shell-v1210-stage33-test-r3')
           (p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
           (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
           after=hashes()
@@ -449,8 +472,35 @@ jobs:
                   if script.strip():
                       with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
                           f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
-          print('PASS stage 3.3 R2: verified candidate, test-only four-file change, formal/rules unchanged')
+          print('PASS stage 3.3 R3: verified candidate, test-only four-file change, formal/rules unchanged')
           PY
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const html=fs.readFileSync('app/test-photoquality/core.html','utf8');
+          const js=html.match(/<script id="mp-batch-input-done-v121">([\s\S]*?)<\/script>/)[1];
+          const listeners={},fields=[],opts=[];
+          let callback;
+          const document={body:{},querySelectorAll:()=>fields,addEventListener:(n,f)=>listeners[n]=f};
+          class MutationObserver{constructor(f){callback=f}observe(el,o){assert.equal(el,document.body);opts.push(o)}}
+          vm.runInNewContext(js,{document,MutationObserver});
+          const field=(eligible=true)=>({hint:'',blurred:0,matches:()=>eligible,setAttribute(k,v){assert.equal(k,'enterkeyhint');this.hint=v},blur(){this.blurred++}});
+          const a=field(),b=field(),date=field(false);
+          fields.push(a,b);
+          callback([{addedNodes:[{nodeType:1,id:'v12133BatchDialog'}]}]);
+          assert.equal(a.hint,'done');assert.equal(b.hint,'done');
+          listeners.focusin({target:date});assert.equal(date.hint,'');
+          const fresh=field();listeners.focusin({target:fresh});assert.equal(fresh.hint,'done');
+          const key=(target,props={})=>{let prevented=0;listeners.keydown({target,key:'Enter',keyCode:13,isComposing:false,preventDefault(){prevented++},...props});return prevented};
+          assert.equal(key(a),1);assert.equal(a.blurred,1);
+          assert.equal(key(b,{isComposing:true}),0);assert.equal(b.blurred,0);
+          assert.equal(key(b,{keyCode:229}),0);assert.equal(b.blurred,0);
+          assert.equal(key(b,{key:'Tab'}),0);assert.equal(b.blurred,0);
+          assert.equal(key(date),0);assert.equal(date.blurred,0);
+          assert.equal(opts[0].childList,true);assert.equal(opts[0].subtree,undefined);
+          console.log('PASS batch input done hint, Enter blur, composition and non-text isolation');
+          JS
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
