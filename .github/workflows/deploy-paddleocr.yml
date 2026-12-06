@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.1)
+name: Deploy Mingpai OCR (v1.20.2 formal / v1.21.0-test.1.1)
 # Publish the exact phone-verified release, not historical patch stages.
 on:
   push:
@@ -146,6 +146,164 @@ jobs:
           print('PASS stage 3.1 test route only, formal and rules byte-identical, accepted startup-only update retained')
           print(json.dumps(after,indent=2))
           PY
+      - name: Stage 3.1 R2 - hide mobile dock during text input
+        run: |
+          set -euo pipefail
+          python - app <<'PY'
+          import hashlib,json,re,subprocess,sys,tempfile
+          from pathlib import Path
+          root=Path(sys.argv[1]);p=root/'test-photoquality'
+          def hashes():
+              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=hashes()
+          def change(s,a,b,count=1):
+              assert s.count(a)==count,(a[:100],s.count(a),count)
+              return s.replace(a,b)
+          old=json.loads((p/'version-v118-test.json').read_text())
+          assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.21.0-test.1','v1210-stage31-r1','v1210-stage31-shell-r1')
+          m=dict(old,version='1.21.0-test.1.1',releaseRevision='v1210-stage31-r2',shellRevision='v1210-stage31-shell-r2')
+          s=(p/'index.html').read_text()
+          a=s.index('const current=')+len('const current=')
+          b=s.index(';\n',a)
+          assert json.loads(s[a:b])==old
+          s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
+          s=change(s,'v1.21.0-test.1 飞书同步测试版','v1.21.0-test.1.1 输入快捷栏优化测试版')
+          s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
+          # Reuse the existing modal dock guard, rather than adding a competing
+          # style writer. Top-level visualViewport matters because core is an iframe.
+          helper=r'''  // mp-dock-input-v121: focus and keyboard transitions only, no polling.
+            const v121DockInput=(()=>{
+              const w=d.defaultView, outer=window;
+              let active=null, dismissed=false, sawKeyboard=false, blurTimer=0;
+              const viewport=()=>{
+                const vv=outer.visualViewport;
+                return {h:Math.round(vv?vv.height*vv.scale:outer.innerHeight),w:Math.round(vv?vv.width*vv.scale:outer.innerWidth)};
+              };
+              let baseline=viewport();
+              const textInput=el=>{
+                if(!el||el.disabled||el.readOnly||el.getAttribute?.('inputmode')==='none'||el.closest?.('#v155ImagePreview'))return false;
+                return el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&['text','search','email','tel','url','password','number'].includes(el.type))||el.isContentEditable===true;
+              };
+              const mobile=()=>w.matchMedia('(max-width:700px)').matches;
+              const reduced=v=>baseline.h-v.h>=Math.max(100,baseline.h*.15);
+              function update(){v118ModalDockGuard();}
+              function focus(el){
+                if(!mobile()||!textInput(el))return;
+                clearTimeout(blurTimer);
+                if(active!==el||dismissed){
+                  if(!active){const v=viewport();if(!reduced(v))baseline=v;}
+                  active=el;dismissed=false;sawKeyboard=reduced(viewport());
+                }
+                update();
+              }
+              function release(){
+                clearTimeout(blurTimer);
+                blurTimer=setTimeout(()=>{
+                  const el=d.activeElement;
+                  if(mobile()&&textInput(el)){focus(el);return;}
+                  active=null;dismissed=false;sawKeyboard=false;
+                  const v=viewport();if(!reduced(v))baseline=v;
+                  update();
+                },120);
+              }
+              function resize(){
+                if(!mobile()){active=null;dismissed=false;sawKeyboard=false;baseline=viewport();update();return;}
+                const v=viewport();
+                if(Math.abs(v.w-baseline.w)>60){
+                  baseline=v;sawKeyboard=false;update();return;
+                }
+                if(!active){if(v.h>=baseline.h-60)baseline=v;return;}
+                if(reduced(v)){sawKeyboard=true;dismissed=false;update();}
+                else if(sawKeyboard&&baseline.h-v.h<65){
+                  sawKeyboard=false;dismissed=true;baseline=v;update();
+                }
+              }
+              function pointer(e){if(textInput(e.target))focus(e.target);}
+              function onFocus(e){focus(e.target);}
+              function onVisibility(){if(!d.hidden){resize();if(!textInput(d.activeElement))release();}}
+              function input(e){if(e.target===active&&dismissed){dismissed=false;update();}}
+              d.addEventListener('focusin',onFocus,true);
+              d.addEventListener('focusout',release,true);
+              d.addEventListener('pointerdown',pointer,true);
+              d.addEventListener('touchstart',pointer,{capture:true,passive:true});
+              d.addEventListener('input',input,true);
+              d.addEventListener('visibilitychange',onVisibility);
+              outer.addEventListener('resize',resize);
+              w.addEventListener('resize',resize);
+              outer.visualViewport?.addEventListener('resize',resize);
+              // Remove outer listeners when the iframe document is replaced.
+              w.addEventListener('pagehide',()=>{clearTimeout(blurTimer);outer.removeEventListener('resize',resize);outer.visualViewport?.removeEventListener('resize',resize);},{once:true});
+              return {
+                hidden:()=>mobile()&&!!active&&active.isConnected!==false&&!dismissed,
+                reconcile:()=>{if(textInput(d.activeElement))focus(d.activeElement);}
+              };
+            })();
+          '''
+          s=change(s,'  // Dock visibility follows actual modal visibility, NOT arbitrary fixed',helper+'  // Dock visibility follows actual modal visibility, NOT arbitrary fixed')
+          s=change(s,"const wanted=blocked?'none':'grid';","const wanted=(blocked||v121DockInput.hidden())?'none':'grid';")
+          s=change(s,'  v118ModalDockGuard();\n\n  let v118UiFixTimer=0;', '  v118ModalDockGuard();\n  v121DockInput.reconcile();\n\n  let v118UiFixTimer=0;')
+          assert s.count('mp-dock-input-v121')==1
+          assert s.count("const wanted=(blocked||v121DockInput.hidden())?'none':'grid';")==1
+          (p/'index.html').write_text(s,encoding='utf-8')
+          s=(p/'core.html').read_text()
+          s=change(s,old['shellRevision'],m['shellRevision'],4)
+          s=change(s,'v1.21.0-test.1 飞书同步测试版','v1.21.0-test.1.1 输入快捷栏优化测试版')
+          (p/'core.html').write_text(s,encoding='utf-8')
+          s=(p/'coi-serviceworker.js').read_text()
+          s=change(s,'const APP_VERSION="1.21.0-test.1";','const APP_VERSION="1.21.0-test.1.1";')
+          s=change(s,'mingpai-shell-v1210-stage31-test-r1','mingpai-shell-v1210-stage31-test-r2')
+          (p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
+          (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in ['index.html','core.html','coi-serviceworker.js','version-v118-test.json']}
+          assert all(m[k]==old[k] for k in ['mainJs','runtimeFiles','runtimeSha256','rules','rulesSha256','rulesVersion'])
+          for n in ['index.html','core.html','coi-serviceworker.js']:
+              s=(p/n).read_text()
+              scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+              for script in scripts:
+                  if script.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                          f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          print('PASS UI-only revision, identical runtime and rules, formal unchanged')
+          PY
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          import assert from 'node:assert/strict';
+          const html=fs.readFileSync('app/test-photoquality/index.html','utf8');
+          const source=html.slice(html.indexOf('const v121DockInput=(()=>{'),html.indexOf('// Dock visibility follows actual modal visibility'));
+          function setup(){
+            const listeners=new Map(),outerListeners=new Map(),vvListeners=new Map(),timers=new Map();
+            let seq=0,small=true,modal=false,dock='grid';
+            const vv={height:800,width:390,scale:1,addEventListener:(e,f)=>vvListeners.set(e,f),removeEventListener:e=>vvListeners.delete(e)};
+            const outer={visualViewport:vv,innerHeight:800,innerWidth:390,addEventListener:(e,f)=>outerListeners.set(e,f),removeEventListener:e=>outerListeners.delete(e)};
+            const w={matchMedia:()=>({matches:small}),addEventListener(){}};
+            const d={defaultView:w,activeElement:null,addEventListener:(e,f)=>listeners.set(e,f)};
+            const context={d,window:outer,setTimeout:f=>{timers.set(++seq,f);return seq},clearTimeout:id=>timers.delete(id),v118ModalDockGuard:()=>{dock=modal||context.guard.hidden()?'none':'grid'}};
+            vm.runInNewContext(source+'\nthis.guard=v121DockInput;',context);
+            const el=(type='text',opts={})=>({tagName:'INPUT',type,isConnected:true,closest:()=>null,getAttribute:()=>null,...opts});
+            const focus=x=>{d.activeElement=x;listeners.get('focusin')({target:x})};
+            const blur=()=>{d.activeElement=null;listeners.get('focusout')({});for(const [id,f] of [...timers]){timers.delete(id);f()}};
+            const resize=h=>{vv.height=h;vvListeners.get('resize')()};
+            return {el,focus,blur,resize,get:()=>dock,modal:x=>{modal=x;context.v118ModalDockGuard()},pointer:x=>listeners.get('pointerdown')({target:x}),desktop:()=>{small=false;outerListeners.get('resize')()},guard:context.guard};
+          }
+          const t=setup(),a=t.el(),b=t.el();
+          t.focus(a);assert.equal(t.get(),'none','text focus hides immediately');
+          t.resize(480);assert.equal(t.get(),'none','keyboard open');
+          t.focus(b);assert.equal(t.get(),'none','field switch does not flash');
+          t.resize(800);assert.equal(t.get(),'grid','keyboard closes with focus retained');
+          t.pointer(b);assert.equal(t.get(),'none','tap focused field again');
+          t.blur();assert.equal(t.get(),'grid','blur restores');
+          t.focus(t.el('checkbox'));assert.equal(t.get(),'grid','checkbox excluded');
+          t.focus(t.el('date'));assert.equal(t.get(),'grid','date excluded');
+          t.focus(t.el('text',{readOnly:true}));assert.equal(t.get(),'grid','readonly excluded');
+          t.focus(t.el('text',{closest:()=>({})}));assert.equal(t.get(),'grid','quick review excluded');
+          t.focus(a);t.modal(true);t.blur();assert.equal(t.get(),'none','modal remains hidden on blur');
+          t.modal(false);assert.equal(t.get(),'grid','modal close restores');
+          t.focus(a);t.desktop();assert.equal(t.guard.hidden(),false,'desktop unaffected');
+          console.log('PASS 13 mobile text-focus/keyboard/modal state assertions');
+          JS
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
