@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.21.0 verified)
+name: Deploy Mingpai OCR (v1.21.0 formal / v1.22.0-test.1)
 # Restore the exact phone-accepted Pages artifact. No historical patch chain.
 on:
   push:
@@ -94,6 +94,135 @@ jobs:
           set -euo pipefail
           (cd app && sha256sum -c /tmp/BASELINE-SHA256SUMS)
           test "$(find app -type f | wc -l)" -eq 14
+      - name: Stage 4.1.1 - verify uploaded runtime and exact reviewed test shell
+        run: |
+          set -euo pipefail
+          input="$(mktemp --suffix=.mjs)"
+          trap 'rm -f "$input"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1220-stage411-test1.js' -o "$input"
+          echo "609a1ab647c9b696555e39d24487aaa5a7cd8d62bbcf4a26aa89333e6ca73bca  $input" | sha256sum -c -
+          node --check "$input"
+          python - app "$input" <<'PY'
+          import hashlib,json,re,subprocess,sys,tempfile
+          from pathlib import Path
+          root=Path(sys.argv[1]); p=root/'test-photoquality'
+          source=Path(sys.argv[2]).read_text()
+          for symbol in ['mingpaiCaptureEnvironmentV12141','mingpaiEditEnvironmentV12141','v12141SaveWeather','v121Mutate','v1202WriteRecord','v12133Patch']:
+              assert symbol in source,symbol
+          def hashes():
+              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=hashes()
+          def change(s,a,b,count=1):
+              assert s.count(a)==count,(a[:100],s.count(a),count)
+              return s.replace(a,b)
+          def section(s,a,b,new):
+              assert s.count(a)==1,(a,s.count(a))
+              i=s.index(a);j=s.index(b,i)
+              return s[:i]+new+s[j:]
+          old=json.loads((p/'version-v118-test.json').read_text())
+          assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.21.0','v1210-test-r1','v1210-test-shell-r1')
+          runtime='index-v1220-stage411-test1.js'
+          m=dict(old,version='1.22.0-test.1',releaseRevision='v1220-stage411-r1',shellRevision='v1220-stage411-shell-r1',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='609a1ab647c9b696555e39d24487aaa5a7cd8d62bbcf4a26aa89333e6ca73bca')
+          s=(p/'index.html').read_text()
+          a=s.index('const current=')+len('const current=')
+          b=s.index(';\n',a)
+          assert json.loads(s[a:b])==old
+          s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
+          label='v1.22.0-test.1 温湿度写入保护测试版'
+          s=change(s,'v1.21.0 测试入口（正式同版）',label)
+          s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
+          s=change(s,"  async function putRecord(rec){const db=await openDb();return new Promise((res,rej)=>{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).put(rec);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}\n",'')
+          anchor='  async function captureEnvironmentForAllNewRecords(){'
+          helper=r'''  async function captureAutomaticEnvironment(id){
+              const idText=String(id);
+              if(baselineIds.has(id)||envDrafts.has(idText)||envWriteQueues.has(idText)||!validWeather(currentWeather))return null;
+              const capture=d.defaultView?.mingpaiCaptureEnvironmentV12141;
+              if(typeof capture!=='function')return null;
+              const out=await capture(id,{temperature:Number(currentWeather.temperature).toFixed(1),humidity:String(Math.round(+currentWeather.humidity))});
+              if(out.outcome==='saved'||out.outcome==='kept')baselineIds.add(id);
+              return out;
+            }
+          '''
+          s=change(s,anchor,helper+anchor)
+          s=section(s,"        const rec=await getRecord(id);\n        if(!rec)continue;\n        if((rec.temperature", "      }\n    }catch(e){console.warn('incremental environment capture failed'", "        await captureAutomaticEnvironment(id);\n")
+          s=section(s,'      // Leave records with empty environment eligible until weather is available.\n','\n      const title=card.querySelector',r'''      const captured=await captureAutomaticEnvironment(id);
+                if(captured?.outcome==='gone')return;
+                if(captured?.outcome==='saved'||captured?.outcome==='kept'){
+                  rec.temperature=captured.temperature;
+                  rec.humidity=captured.humidity;
+                }
+          ''')
+          # The literal indentation above is YAML-stripped by 10 spaces; preserve exact candidate bytes.
+          s=section(s,'          const keepDraft=e=>{','          [ti,hi].forEach(inp=>{inp.setAttribute',r'''          const keepDraft=e=>{
+                      e.stopPropagation();
+                      if(e.type!=='input'||!e.isTrusted)return;
+                      const draft=envDrafts.get(id)||{};
+                      const k=e.target===ti?'temperature':'humidity';
+                      envDrafts.set(id,{...draft,[k]:e.target.value});
+                    };
+                    ['input','change','keydown','keyup','click','pointerdown','touchstart'].forEach(ev=>{
+                      ti.addEventListener(ev,keepDraft);hi.addEventListener(ev,keepDraft);
+                    });
+                    const persist=async e=>{
+                      e.stopPropagation();
+                      const draft=envDrafts.get(id);
+                      if(!draft)return;
+                      const k=e.target===ti?'temperature':'humidity';
+                      if(!Object.prototype.hasOwnProperty.call(draft,k))return;
+                      const value=String(draft[k]).trim(),num=numeric(value);
+                      if(value!==''&&(num===null||num<(k==='temperature'?-100:0)||num>(k==='temperature'?70:100))){
+                        alert('温湿度输入无效：温度应为数字，湿度应在 0～100 之间。');return;
+                      }
+                      const edit=d.defaultView?.mingpaiEditEnvironmentV12141;
+                      if(typeof edit!=='function'){alert('温湿度保存模块尚未就绪，请稍后重试。');return}
+                      const previous=envWriteQueues.get(id)||Promise.resolve();
+                      const job=previous.catch(()=>{}).then(async()=>{
+                        const out=await edit(id,{[k]:value});
+                        if(out.outcome!=='saved')throw Error('记录已删除或正在同步');
+                        const activeDraft=envDrafts.get(id);
+                        if(activeDraft?.[k]===draft[k]){
+                          const pending={...activeDraft};delete pending[k];
+                          if(Object.keys(pending).length)envDrafts.set(id,pending);
+                          else envDrafts.delete(id);
+                        }
+                        const rendered=[...d.querySelectorAll('#recordList .card')].find(card=>card.querySelector('[data-select-id]')?.dataset.selectId===id)?.querySelector('.env-inline');
+                        const input=rendered?.querySelector(k==='temperature'?'.temp':'.hum');
+                        if(input&&d.activeElement!==input&&envDrafts.get(id)?.[k]===undefined)input.value=out[k];
+                      });
+                      envWriteQueues.set(id,job);
+                      try{await job}catch(err){console.warn('environment save failed',err);alert('温湿度未保存，请检查记录后重试。')}
+                      finally{if(envWriteQueues.get(id)===job)envWriteQueues.delete(id)}
+                    };
+          ''')
+          s=change(s,"const showT=draft?draft.temperature:(rec.temperature??'');","const showT=draft?.temperature??rec.temperature??'';")
+          s=change(s,"const showH=draft?draft.humidity:(rec.humidity??'');","const showH=draft?.humidity??rec.humidity??'';")
+          (p/'index.html').write_text(s,encoding='utf-8')
+          s=(p/'core.html').read_text()
+          s=change(s,old['mainJs'],runtime,2)
+          s=change(s,old['shellRevision'],m['shellRevision'],4)
+          s=change(s,'v1.21.0 测试入口（正式同版）',label)
+          (p/'core.html').write_text(s,encoding='utf-8')
+          s=(p/'coi-serviceworker.js').read_text()
+          s=change(s,'const APP_VERSION="1.21.0";','const APP_VERSION="1.22.0-test.1";')
+          s=change(s,'mingpai-shell-v1210-test-r1','mingpai-shell-v1220-stage411-test-r1')
+          (p/'coi-serviceworker.js').write_text(s,encoding='utf-8')
+          (p/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          expected={'index.html':'2a14eafccd18239debab1e7ca91db14c916854020faa879ce5417fd81a98e601','core.html':'7674db1dfc97c911cb198ec5cf5718defe94339644b263996646c183ec2dcb9b','coi-serviceworker.js':'e749621f78c64fa3818c774b2feabec2cd65c922e20fd98099b614d87de61b30','version-v118-test.json':'942c4266f78d3264147efaf36d2a321313a3c1d342037fdd96f13f270d408d85'}
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in expected}
+          for n,h in expected.items():
+              assert after['test-photoquality/'+n]==h,(n,after['test-photoquality/'+n],h)
+          for n in ['index.html','core.html','coi-serviceworker.js']:
+              s=(p/n).read_text()
+              scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+              for script in scripts:
+                  if script.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as t:
+                          t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
+          print('PASS exact reviewed stage 4.1.1 test files; remaining 10 baseline files byte-identical')
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
