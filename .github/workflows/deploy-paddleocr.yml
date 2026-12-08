@@ -223,6 +223,21 @@ jobs:
                           t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
           print('PASS exact reviewed stage 4.1.1 test files; remaining 10 baseline files byte-identical')
           PY
+      - name: Add only the reviewed v1.1-test.5 quiz page
+        run: |
+          set -euo pipefail
+          manifest="$(mktemp)"
+          input="$(mktemp)"
+          trap 'rm -f "$manifest" "$input"' EXIT
+          (cd app && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$manifest"
+          test "$(wc -l < "$manifest")" -eq 14
+          test ! -e app/quiz
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/index.html' -o "$input"
+          echo "03f73620401ca19b96301ce5d21a5472e626e7fe01b2cf010072f31208bebdda  $input" | sha256sum -c -
+          install -D -m 0644 "$input" app/quiz/index.html
+          (cd app && sha256sum -c "$manifest")
+          test "$(find app -type f | wc -l)" -eq 15
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
