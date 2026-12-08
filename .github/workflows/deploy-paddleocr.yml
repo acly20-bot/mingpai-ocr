@@ -223,21 +223,39 @@ jobs:
                           t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
           print('PASS exact reviewed stage 4.1.1 test files; remaining 10 baseline files byte-identical')
           PY
-      - name: Add only the reviewed v1.1-test.5 quiz page
+      - name: Add only the reviewed v1.1-test.6 quiz page
         run: |
           set -euo pipefail
-          manifest="$(mktemp)"
-          input="$(mktemp)"
-          trap 'rm -f "$manifest" "$input"' EXIT
-          (cd app && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$manifest"
-          test "$(wc -l < "$manifest")" -eq 14
-          test ! -e app/quiz
-          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
-            'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/index.html' -o "$input"
-          echo "03f73620401ca19b96301ce5d21a5472e626e7fe01b2cf010072f31208bebdda  $input" | sha256sum -c -
-          install -D -m 0644 "$input" app/quiz/index.html
-          (cd app && sha256sum -c "$manifest")
-          test "$(find app -type f | wc -l)" -eq 15
+          python - <<'PY'
+          import concurrent.futures,hashlib,json,re,subprocess
+          from pathlib import Path
+          root=Path('app'); base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/v115-t6/'
+          def hashes():
+              return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          before=hashes(); assert len(before)==14 and not (root/'quiz').exists()
+          folder=root/'quiz'/'v115-t6'; folder.mkdir(parents=True)
+          def download(name):
+              target=folder/name; target.parent.mkdir(parents=True,exist_ok=True)
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','2','--max-time','90',base+name,'-o',str(target)],check=True)
+              return target.read_bytes()
+          raw=download('version.json')
+          assert hashlib.sha256(raw).hexdigest()=='1b62a0f780b2b0d014db53ef05e8ebbd2a6022dfb38eda6b22c5329c71486fd4'
+          m=json.loads(raw); files=m['files']; assert m['version']=='v1.1-test.6' and len(files)==244
+          assert m['source_sha256']=='03f73620401ca19b96301ce5d21a5472e626e7fe01b2cf010072f31208bebdda'
+          expected={'shell.html','app.js','questions.json','quiz-sw.js'}|{f'images/{i:03d}.webp' for i in range(240)}
+          assert set(files)==expected
+          def verify(name):
+              b=download(name); assert len(b)==files[name]['size'] and hashlib.sha256(b).hexdigest()==files[name]['sha256'],name
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+              list(ex.map(verify,sorted(files)))
+          for src,dst in [('shell.html','index.html'),('quiz-sw.js','quiz-sw.js')]:
+              (root/'quiz'/dst).write_bytes((folder/src).read_bytes())
+          for f in ['app.js','quiz-sw.js']:
+              subprocess.run(['node','--check',str(folder/f)],check=True)
+          after=hashes(); assert all(after[k]==v for k,v in before.items())
+          assert all(k.startswith('quiz/') for k in after.keys()-before.keys()) and len(after)-len(before)==247
+          print('PASS quiz test.6 manifest, 245 COS resources, 247 Pages quiz files, all 14 existing files unchanged')
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
