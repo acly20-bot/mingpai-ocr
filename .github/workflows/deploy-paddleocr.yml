@@ -339,6 +339,55 @@ jobs:
           assert all(k.startswith('quiz/') for k in after.keys()-before.keys()) and len(after)-len(before)==247
           print('PASS quiz test.6 manifest, 245 COS resources, 247 Pages quiz files, all 14 existing files unchanged')
           PY
+      - name: Switch only quiz entry to reviewed v1.1-test.8 and retain test.6 mirror
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import concurrent.futures,hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app')
+          base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/v115-t8/'
+          def hashes():
+              return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          before=hashes()
+          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert (root/'quiz/v115-t6/version.json').is_file()
+          folder=root/'quiz/v115-t8'; assert not folder.exists(); folder.mkdir()
+          def download(name):
+              target=folder/name; target.parent.mkdir(parents=True,exist_ok=True)
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','2','--max-time','90',base+name,'-o',str(target)],check=True)
+              return target.read_bytes()
+          raw=download('version.json')
+          assert hashlib.sha256(raw).hexdigest()=='3e97d71b2058b440dd100f5b229d14b2810f275ec990ddb5ea05959a1e4e1786'
+          m=json.loads(raw); files=m['files']
+          assert m['version']=='v1.1-test.8' and m['questions']==1106 and m['image_files']==347 and m['split_visual_questions']==214
+          expected={'shell.html','app.js','questions.json','quiz-sw.js'}|{f'images/{i:03d}.webp' for i in range(347)}
+          assert set(files)==expected and len(files)==351
+          def verify(name):
+              b=download(name); assert len(b)==files[name]['size'] and hashlib.sha256(b).hexdigest()==files[name]['sha256'],name
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+              list(ex.map(verify,sorted(files)))
+          q=json.loads((folder/'questions.json').read_bytes())
+          byid={x['id']:x for x in q}; assert len(q)==len(byid)==1106
+          a=byid['图片-0-1']; b=byid['管理-0-3']
+          assert a['answer']=='A' and a['visuals']=={'prompt':[19],'choices':{}} and a['options']=={'A':'包容','B':'隔离','C':'净化','D':'稀释'}
+          assert b['answer']=='A' and b['visuals']=={'prompt':[],'choices':{'A':[0],'B':[1],'C':[2],'D':[3]}}
+          for name in ['app.js','quiz-sw.js']:
+              subprocess.run(['node','--check',str(folder/name)],check=True)
+          shell=(folder/'shell.html').read_text()
+          for script in re.findall(r'<script[^>]*>(.*?)</script>',shell,re.I|re.S):
+              if script.strip():
+                  with tempfile.NamedTemporaryFile(suffix='.js',mode='w',encoding='utf-8') as t:
+                      t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
+          for src,dst,h in [('shell.html','index.html','154cd411532de1a3f6b5dbabac8fd67547aa3499689b5e9b9b23006daa975033'),('quiz-sw.js','quiz-sw.js','a890480b91ff811830b1b5ce8fbe1b2905b6d4ae5b75c9c408fa8ce746d951db')]:
+              data=(folder/src).read_bytes(); assert hashlib.sha256(data).hexdigest()==h
+              (root/'quiz'/dst).write_bytes(data)
+          after=hashes()
+          assert before.keys()<=after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
+          assert len(after.keys()-before.keys())==352 and all(k.startswith('quiz/v115-t8/') for k in after.keys()-before.keys())
+          print('PASS test.8 352 pinned COS resources; 1106 unique questions; both visual samples; test.6 mirror and all 14 Mingpai files unchanged')
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
