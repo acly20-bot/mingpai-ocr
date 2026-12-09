@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.21.0 formal / v1.22.0-test.1)
+name: Deploy Mingpai OCR (v1.22.0 old-database formal and test)
 # Restore the exact phone-accepted Pages artifact. No historical patch chain.
 on:
   push:
@@ -222,6 +222,89 @@ jobs:
                       with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as t:
                           t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
           print('PASS exact reviewed stage 4.1.1 test files; remaining 10 baseline files byte-identical')
+          PY
+      - name: Promote exact accepted stage 4.1.1 to v1.22.0 on both old-database routes
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app')
+          test=root/'test-photoquality'
+          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
+          def hashes():
+              return {f.relative_to(root).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=hashes()
+          assert len(before)==14
+          # The preceding step verified every accepted test shell byte.
+          src={n:(test/n).read_text(encoding='utf-8') for n in names}
+          old=json.loads(src['version-v118-test.json'])
+          assert (old['version'],old['releaseRevision'],old['shellRevision'])==('1.22.0-test.1','v1220-stage411-r1','v1220-stage411-shell-r1')
+          assert old['mainJs']=='index-v1220-stage411-test1.js'
+          assert old['runtimeSha256']=='609a1ab647c9b696555e39d24487aaa5a7cd8d62bbcf4a26aa89333e6ca73bca'
+          assert old['runtimeFiles']==[old['mainJs']]
+          def change(s,a,b,count=1):
+              assert s.count(a)==count,(a,s.count(a),count)
+              return s.replace(a,b)
+          manifests=[]
+          for folder,kind,label,flag in [
+              (root,'formal','v1.22.0 正式版','mingpai-v1190-formal-coi-reload'),
+              (test,'test','v1.22.0 测试入口（正式同版）','mingpai-photoquality-coi-reload')]:
+              m=dict(old,version='1.22.0',publishedAt='2026-12-09',releaseRevision='v1220-'+kind+'-r1',shellRevision='v1220-'+kind+'-shell-r1')
+              s=src['index.html']
+              a=s.index('const current=')+len('const current=')
+              b=s.index(';\n',a)
+              assert json.loads(s[a:b])==old
+              s=s[:a]+json.dumps(m,ensure_ascii=False,separators=(',',':'))+s[b:]
+              s=change(s,'v1.22.0-test.1 温湿度写入保护测试版',label)
+              s=change(s,'rev='+old['shellRevision'],'rev='+m['shellRevision'])
+              (folder/'index.html').write_text(s,encoding='utf-8')
+              s=change(src['core.html'],old['shellRevision'],m['shellRevision'],4)
+              s=change(s,'v1.22.0-test.1 温湿度写入保护测试版',label)
+              if kind=='formal':
+                  s=change(s,"const FLAG='mingpai-photoquality-coi-reload';","const FLAG='mingpai-v1190-formal-coi-reload';")
+              assert "const FLAG='"+flag+"';" in s
+              (folder/'core.html').write_text(s,encoding='utf-8')
+              s=change(src['coi-serviceworker.js'],'const APP_VERSION="1.22.0-test.1";','const APP_VERSION="1.22.0";')
+              s=change(s,'mingpai-shell-v1220-stage411-test-r1','mingpai-shell-v1220-'+kind+'-r1')
+              (folder/'coi-serviceworker.js').write_text(s,encoding='utf-8')
+              (folder/'version-v118-test.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+              # Undo release-only substitutions and prove all business code is identical.
+              ix=(folder/'index.html').read_text()
+              a=ix.index('const current=')+len('const current=')
+              b=ix.index(';\n',a)
+              assert json.loads(ix[a:b])==m
+              original=src['index.html']
+              x=original.index('const current=')+len('const current=')
+              y=original.index(';\n',x)
+              back=ix[:a]+original[x:y]+ix[b:]
+              back=change(back,label,'v1.22.0-test.1 温湿度写入保护测试版')
+              back=change(back,'rev='+m['shellRevision'],'rev='+old['shellRevision'])
+              assert back==original
+              back=change((folder/'core.html').read_text(),m['shellRevision'],old['shellRevision'],4)
+              back=change(back,label,'v1.22.0-test.1 温湿度写入保护测试版')
+              if kind=='formal':
+                  back=change(back,"const FLAG='mingpai-v1190-formal-coi-reload';","const FLAG='mingpai-photoquality-coi-reload';")
+              assert back==src['core.html']
+              back=change((folder/'coi-serviceworker.js').read_text(),'const APP_VERSION="1.22.0";','const APP_VERSION="1.22.0-test.1";')
+              back=change(back,'mingpai-shell-v1220-'+kind+'-r1','mingpai-shell-v1220-stage411-test-r1')
+              assert back==src['coi-serviceworker.js']
+              assert {k for k in old if old[k]!=m[k]}=={'version','publishedAt','releaseRevision','shellRevision'}
+              for n in names[:3]:
+                  s=(folder/n).read_text()
+                  scripts=[s] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',s,re.I|re.S)
+                  for script in scripts:
+                      if script.strip():
+                          with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                              f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+              manifests.append(m)
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}==set(names)|{'test-photoquality/'+n for n in names}
+          assert {k for k in manifests[0] if manifests[0][k]!=manifests[1][k]}=={'releaseRevision','shellRevision'}
+          for n,h in sorted(after.items()):
+              print(h,n)
+          print('PASS accepted stage 4.1.1 business code unchanged; release-only labels, manifests, route flags and cache revisions; both old-database routes')
           PY
       - name: Add only the reviewed v1.1-test.6 quiz page
         run: |
