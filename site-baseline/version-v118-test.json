@@ -1,0 +1,14 @@
+{
+  "version": "1.22.0",
+  "publishedAt": "2026-12-09",
+  "mainJs": "index-v1220-stage411-test1.js",
+  "runtimeFiles": [
+    "index-v1220-stage411-test1.js"
+  ],
+  "rules": "recognition-rules-v1184-r15.json",
+  "releaseRevision": "v1220-formal-r1",
+  "shellRevision": "v1220-formal-shell-r1",
+  "runtimeSha256": "609a1ab647c9b696555e39d24487aaa5a7cd8d62bbcf4a26aa89333e6ca73bca",
+  "rulesVersion": "v1.18.4-20261202-r15",
+  "rulesSha256": "6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18"
+}

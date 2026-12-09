@@ -1,0 +1,14 @@
+6aac438872690470916b5bc30697434b549a997a7a61512e6ec0854821294536  ./coi-serviceworker.js
+b47cb3c32aa3007e95f47bae0d19dcc30596e62f5fc89ae9c4c7e8a1785d9d87  ./core.html
+4bbbf0e93b3cb8ecc7ce87daf6cac35e9994e0d4ec6b5ac479508b0b473b54a0  ./index.html
+8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e  ./recognition-rules-v1183.json
+6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18  ./recognition-rules-v1184-r15.json
+6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18  ./recognition-rules-v1184.json
+166c406fe9ee2895b48d2851a07aac156eb9076d8ccb883eca29c87994e89c66  ./test-photoquality/coi-serviceworker.js
+10b1e0cbb5caad6a7f4b32fb79ea911011f9761e335568a718236cbb66c17e8b  ./test-photoquality/core.html
+4978a3a30da942282049a845c16baf473b5f8956f93840e5e9636fa63ecc8be3  ./test-photoquality/index.html
+8d1ea2266c76b1a65ee244900f8cc977b91ce6edde5fa6942c67b9c7bd91517e  ./test-photoquality/recognition-rules-v1183.json
+6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18  ./test-photoquality/recognition-rules-v1184-r15.json
+6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18  ./test-photoquality/recognition-rules-v1184.json
+34fbe75658ca1d2d221603a0809b69832a19fcc994a3c50588fd9175d809ff91  ./test-photoquality/version-v118-test.json
+88fdc68d35772f0eb67db728e7fcf6cedcf69c81bfa95a00b4ad37160b737e55  ./version-v118-test.json
