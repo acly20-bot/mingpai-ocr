@@ -271,6 +271,59 @@ jobs:
           assert len(after.keys()-before.keys())==352 and all(k.startswith('quiz/v115-t8/') for k in after.keys()-before.keys())
           print('PASS test.8 352 pinned COS resources; 1106 unique questions; both visual samples; test.6 mirror and all 14 Mingpai files unchanged')
           PY
+      - name: Switch only quiz entry to reviewed v1.1-test.9 typography fix
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app'); old=root/'quiz/v115-t8'; folder=root/'quiz/v115-t9'
+          base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/v115-t9/'
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def hashes():
+              return {p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
+          before=hashes()
+          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert (root/'quiz/v115-t6/version.json').is_file()
+          assert not folder.exists(); folder.mkdir()
+          def download(name):
+              target=folder/name
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','2','--max-time','90',base+name,'-o',str(target)],check=True)
+              return target.read_bytes()
+          raw=download('version.json')
+          assert sha(raw)=='348caddd7e571ec534997073a026e36695d95e4bf7e37da54284a812a4ca51dc'
+          m=json.loads(raw)
+          assert m['version']=='v1.1-test.9' and m['base_version']=='v1.1-test.8'
+          assert (m['questions'],m['image_files'],m['split_visual_questions'],m['typography_questions'])==(1106,347,214,38)
+          assert m['reused_image_base']=='quiz/v115-t8/'
+          oldraw=(old/'version.json').read_bytes()
+          assert sha(oldraw)==m['base_manifest_sha256']=='3e97d71b2058b440dd100f5b229d14b2810f275ec990ddb5ea05959a1e4e1786'
+          oldm=json.loads(oldraw)
+          files=m['files']; assert set(files)=={'app.js','questions.json','quiz-sw.js','shell.html'}
+          for name,meta in files.items():
+              b=download(name); assert len(b)==meta['size'] and sha(b)==meta['sha256'],name
+          reused=m['reused_images']
+          assert set(reused)=={f'images/{i:03d}.webp' for i in range(347)}
+          for name,meta in reused.items():
+              assert meta==oldm['files'][name],name
+              b=(old/name).read_bytes(); assert len(b)==meta['size'] and sha(b)==meta['sha256'],name
+          q=(folder/'questions.json').read_bytes()
+          assert q==(old/'questions.json').read_bytes()
+          assert len(json.loads(q))==len({x['id'] for x in json.loads(q)})==1106
+          for name in ['app.js','quiz-sw.js']:
+              subprocess.run(['node','--check',str(folder/name)],check=True)
+          for script in re.findall(r'<script[^>]*>(.*?)</script>',(folder/'shell.html').read_text(),re.I|re.S):
+              if script.strip():
+                  with tempfile.NamedTemporaryFile(suffix='.js',mode='w',encoding='utf-8') as t:
+                      t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
+          for src,dst in [('shell.html','index.html'),('quiz-sw.js','quiz-sw.js')]:
+              (root/'quiz'/dst).write_bytes((folder/src).read_bytes())
+          after=hashes()
+          assert before.keys()<=after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
+          assert after.keys()-before.keys()=={'quiz/v115-t9/'+n for n in set(files)|{'version.json'}}
+          print('PASS test.9 pinned five COS files, 347 reused images, byte-identical 1106 questions, old quiz mirrors and all 14 Mingpai files unchanged')
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
