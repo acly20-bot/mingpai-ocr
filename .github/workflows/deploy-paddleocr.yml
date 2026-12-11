@@ -37,7 +37,9 @@ jobs:
           import json
           d=json.load(open('/tmp/scf-health.json'))
           assert d['ok'] is True and d['configured'] is True and d['testOnly'] is False
-          assert d['version']=='5.2.5-v1222-recovery-test1' and d['syncProtocol']==1 and d['recoveryProtocol']==0
+          assert d['version'] in ('5.2.5-v1222-recovery-test1','5.2.6-v1222-recovery-test1p1') and d['syncProtocol']==1 and d['recoveryProtocol']==0
+          if d['version']=='5.2.6-v1222-recovery-test1p1':
+              assert d['recoveryLookupRevision']==2
           assert d['recoveryLookupProtocol']==0 and d['recoveryRowLimited'] is True and d['recoveryWriteEnabled'] is False
           assert d['knowledgeSeedEntries']==6646
           print('PASS production SCF version, legacy protocol and seed; recovery remains disabled')
