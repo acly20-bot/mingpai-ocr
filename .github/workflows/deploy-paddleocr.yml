@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.22.1 old-database formal and test)
+name: Deploy Mingpai OCR (v1.22.1 formal; v1.22.2-test.1 recovery)
 on:
   push:
     branches: [main]
@@ -37,7 +37,8 @@ jobs:
           import json
           d=json.load(open('/tmp/scf-health.json'))
           assert d['ok'] is True and d['configured'] is True and d['testOnly'] is False
-          assert d['version']=='5.2.4-v1221-formal-r1' and d['syncProtocol']==1 and d['recoveryProtocol']==0
+          assert d['version']=='5.2.5-v1222-recovery-test1' and d['syncProtocol']==1 and d['recoveryProtocol']==0
+          assert d['recoveryLookupProtocol']==0 and d['recoveryRowLimited'] is True and d['recoveryWriteEnabled'] is False
           assert d['knowledgeSeedEntries']==6646
           print('PASS production SCF version, legacy protocol and seed; recovery remains disabled')
           PY
@@ -143,6 +144,148 @@ jobs:
           print('PASS reviewed dock shell, production runtime binding, both old-database routes and unchanged rules')
           PY
           node --test tools/multiphoto/merge.test.mjs
+      - name: Verify recovery candidate COS runtime and switch only test entry
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1222-recovery-test1.js' -o /tmp/recovery-runtime.mjs
+          echo 'ce93680d730f6b152fe66595662d50425ef18768c75ca4c13d5c4cdfb914c785  /tmp/recovery-runtime.mjs' | sha256sum -c -
+          node --check /tmp/recovery-runtime.mjs
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app'); folder=root/'test-photoquality'
+          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
+          def hashes():return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          before=hashes()
+          old=json.loads((folder/names[3]).read_text())
+          assert old['version']=='1.22.1' and old['mainJs']=='index-v1221-formal-r1.js'
+          assert old['releaseRevision']=='v1221-test-r1' and old['shellRevision']=='v1221-test-shell-r1'
+          runtime='index-v1222-recovery-test1.js'
+          m=dict(old,version='1.22.2-test.1',publishedAt='2026-12-11',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='ce93680d730f6b152fe66595662d50425ef18768c75ca4c13d5c4cdfb914c785',releaseRevision='v1222-recovery-test-r1',shellRevision='v1222-recovery-test-shell-r1')
+          oldlabel='v1.22.1 测试入口（正式同版）'
+          label='v1.22.2-test.1 同步恢复专项'
+          idx=(folder/names[0]).read_text()
+          idx,n=re.subn(r'^const current=\{[^\n]+\};
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import concurrent.futures,hashlib,json,re,subprocess
+          from pathlib import Path
+          root=Path('app'); base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/v115-t6/'
+          def hashes():
+              return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          before=hashes(); assert len(before)==14 and not (root/'quiz').exists()
+          folder=root/'quiz'/'v115-t6'; folder.mkdir(parents=True)
+          def download(name):
+              target=folder/name; target.parent.mkdir(parents=True,exist_ok=True)
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','2','--max-time','90',base+name,'-o',str(target)],check=True)
+              return target.read_bytes()
+          raw=download('version.json')
+          assert hashlib.sha256(raw).hexdigest()=='1b62a0f780b2b0d014db53ef05e8ebbd2a6022dfb38eda6b22c5329c71486fd4'
+          m=json.loads(raw); files=m['files']; assert m['version']=='v1.1-test.6' and len(files)==244
+          assert m['source_sha256']=='03f73620401ca19b96301ce5d21a5472e626e7fe01b2cf010072f31208bebdda'
+          expected={'shell.html','app.js','questions.json','quiz-sw.js'}|{f'images/{i:03d}.webp' for i in range(240)}
+          assert set(files)==expected
+          def verify(name):
+              b=download(name); assert len(b)==files[name]['size'] and hashlib.sha256(b).hexdigest()==files[name]['sha256'],name
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+              list(ex.map(verify,sorted(files)))
+          for src,dst in [('shell.html','index.html'),('quiz-sw.js','quiz-sw.js')]:
+              (root/'quiz'/dst).write_bytes((folder/src).read_bytes())
+          for f in ['app.js','quiz-sw.js']:
+              subprocess.run(['node','--check',str(folder/f)],check=True)
+          after=hashes(); assert all(after[k]==v for k,v in before.items())
+          assert all(k.startswith('quiz/') for k in after.keys()-before.keys()) and len(after)-len(before)==247
+          print('PASS quiz test.6 manifest, 245 COS resources, 247 Pages quiz files, all 14 existing files unchanged')
+          PY
+      - name: Switch only quiz entry to reviewed v1.1-test.8 and retain test.6 mirror
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import concurrent.futures,hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app')
+          base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/v115-t8/'
+          def hashes():
+              return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          before=hashes()
+          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert (root/'quiz/v115-t6/version.json').is_file()
+          folder=root/'quiz/v115-t8'; assert not folder.exists(); folder.mkdir()
+          def download(name):
+              target=folder/name; target.parent.mkdir(parents=True,exist_ok=True)
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','2','--max-time','90',base+name,'-o',str(target)],check=True)
+              return target.read_bytes()
+          raw=download('version.json')
+          assert hashlib.sha256(raw).hexdigest()=='3e97d71b2058b440dd100f5b229d14b2810f275ec990ddb5ea05959a1e4e1786'
+          m=json.loads(raw); files=m['files']
+          assert m['version']=='v1.1-test.8' and m['questions']==1106 and m['image_files']==347 and m['split_visual_questions']==214
+          expected={'shell.html','app.js','questions.json','quiz-sw.js'}|{f'images/{i:03d}.webp' for i in range(347)}
+          assert set(files)==expected and len(files)==351
+          def verify(name):
+              b=download(name); assert len(b)==files[name]['size'] and hashlib.sha256(b).hexdigest()==files[name]['sha256'],name
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+              list(ex.map(verify,sorted(files)))
+          q=json.loads((folder/'questions.json').read_bytes())
+          byid={x['id']:x for x in q}; assert len(q)==len(byid)==1106
+          a=byid['图片-0-1']; b=byid['管理-0-3']
+          assert a['answer']=='A' and a['visuals']=={'prompt':[19],'choices':{}} and a['options']=={'A':'包容','B':'隔离','C':'净化','D':'稀释'}
+          assert b['answer']=='A' and b['visuals']=={'prompt':[],'choices':{'A':[0],'B':[1],'C':[2],'D':[3]}}
+          for name in ['app.js','quiz-sw.js']:
+              subprocess.run(['node','--check',str(folder/name)],check=True)
+          shell=(folder/'shell.html').read_text()
+          for script in re.findall(r'<script[^>]*>(.*?)</script>',shell,re.I|re.S):
+              if script.strip():
+                  with tempfile.NamedTemporaryFile(suffix='.js',mode='w',encoding='utf-8') as t:
+                      t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
+          for src,dst,h in [('shell.html','index.html','154cd411532de1a3f6b5dbabac8fd67547aa3499689b5e9b9b23006daa975033'),('quiz-sw.js','quiz-sw.js','a890480b91ff811830b1b5ce8fbe1b2905b6d4ae5b75c9c408fa8ce746d951db')]:
+              data=(folder/src).read_bytes(); assert hashlib.sha256(data).hexdigest()==h
+              (root/'quiz'/dst).write_bytes(data)
+          after=hashes()
+          assert before.keys()<=after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
+          assert len(after.keys()-before.keys())==352 and all(k.startswith('quiz/v115-t8/') for k in after.keys()-before.keys())
+          print('PASS test.8 352 pinned COS resources; 1106 unique questions; both visual samples; test.6 mirror and all 14 Mingpai files unchanged')
+          PY
+      - name: Upload verified site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+,lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
+          assert n==1 and idx.count(oldlabel)==1 and idx.count(old['shellRevision'])==1
+          idx=idx.replace(oldlabel,label).replace(old['shellRevision'],m['shellRevision'])
+          core=(folder/names[1]).read_text()
+          assert core.count(old['mainJs'])==2 and core.count(old['shellRevision'])==4 and core.count(oldlabel)==1
+          core=core.replace(old['mainJs'],runtime).replace(old['shellRevision'],m['shellRevision']).replace(oldlabel,label)
+          sw=(folder/names[2]).read_text()
+          assert sw.count('APP_VERSION="1.22.1"')==1 and sw.count('mingpai-shell-'+old['releaseRevision'])==1
+          sw=sw.replace('APP_VERSION="1.22.1"','APP_VERSION="1.22.2-test.1"').replace('mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
+          for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+'\n']):
+              (folder/name).write_text(source,encoding='utf-8')
+              if name.endswith('.json'):continue
+              scripts=[source] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',source,re.I|re.S)
+              for script in scripts:
+                  if script.strip():
+                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                          f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in names}
+          assert json.loads((root/names[3]).read_text())['version']=='1.22.1'
+          assert hashlib.sha256((folder/m['rules']).read_bytes()).hexdigest()==m['rulesSha256']
+          print('PASS recovery candidate pinned runtime; only four test files changed; formal unchanged')
+          PY
       - name: Add only the reviewed v1.1-test.6 quiz page
         run: |
           set -euo pipefail
