@@ -324,6 +324,82 @@ jobs:
           assert after.keys()-before.keys()=={'quiz/v115-t9/'+n for n in set(files)|{'version.json'}}
           print('PASS test.9 pinned five COS files, 347 reused images, byte-identical 1106 questions, old quiz mirrors and all 14 Mingpai files unchanged')
           PY
+      - name: Switch only quiz entry to reviewed v1.1-test.10 spacing fix
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app'); old=root/'quiz/v115-t9'; images=root/'quiz/v115-t8'; folder=root/'quiz/v115-t10'
+          base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/v115-t10/'
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def hashes():return {p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
+          before=hashes()
+          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert not folder.exists(); folder.mkdir()
+          def download(name):
+              target=folder/name
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','2','--max-time','90',base+name,'-o',str(target)],check=True)
+              return target.read_bytes()
+          raw=download('version.json')
+          assert sha(raw)=='42229f465a66cc0ea69a0b919ae7c664151ae8e167406b332aafa88e239c3209'
+          m=json.loads(raw)
+          assert m['version']=='v1.1-test.10' and m['base_version']=='v1.1-test.9'
+          assert (m['questions'],m['image_files'],m['split_visual_questions'],m['typography_questions'])==(1106,347,214,38)
+          assert (m['spacing_questions'],m['spacing_fields'],m['removed_whitespace_chars'])==(481,750,1022)
+          assert m['reused_image_base']=='quiz/v115-t8/'
+          assert sha((old/'version.json').read_bytes())==m['base_manifest_sha256']=='348caddd7e571ec534997073a026e36695d95e4bf7e37da54284a812a4ca51dc'
+          imraw=(images/'version.json').read_bytes()
+          assert sha(imraw)==m['image_base_manifest_sha256']=='3e97d71b2058b440dd100f5b229d14b2810f275ec990ddb5ea05959a1e4e1786'
+          im=json.loads(imraw)
+          files=m['files']; assert set(files)=={'app.js','questions.json','quiz-sw.js','shell.html'}
+          for name,meta in files.items():
+              b=download(name); assert len(b)==meta['size'] and sha(b)==meta['sha256'],name
+          reused=m['reused_images']
+          assert set(reused)=={f'images/{i:03d}.webp' for i in range(347)}
+          for name,meta in reused.items():
+              assert meta==im['files'][name],name
+              b=(images/name).read_bytes(); assert len(b)==meta['size'] and sha(b)==meta['sha256'],name
+          oldq=(old/'questions.json').read_bytes()
+          assert sha(oldq)==m['source_questions_sha256']=='88c9b8ff951b1a4a0a04dbad2f35d8f56972cb89d7f97d9dbc2f3d71e03c39b1'
+          a=json.loads(oldq); b=json.loads((folder/'questions.json').read_bytes())
+          assert len(a)==len(b)==len({q['id'] for q in b})==1106
+          changed=fields=removed=0
+          for x,y in zip(a,b):
+              assert {k:v for k,v in x.items() if k not in ('stem','options')}=={k:v for k,v in y.items() if k not in ('stem','options')}
+              pairs=[(x['stem'],y['stem'])]
+              assert (x['options'] is None)==(y['options'] is None)
+              if x['options'] is not None:
+                  assert list(x['options'])==list(y['options'])
+                  pairs+=list(zip(x['options'].values(),y['options'].values()))
+              n=0
+              for s,t in pairs:
+                  if s==t:continue
+                  assert isinstance(s,str) and isinstance(t,str) and len(s)>len(t)
+                  assert re.sub(r'\s','',s)==re.sub(r'\s','',t)
+                  # Require exact subsequence formed exclusively by deleting whitespace.
+                  j=0
+                  for c in s:
+                      if j<len(t) and c==t[j]:j+=1
+                      else:assert c.isspace(),x['id']
+                  assert j==len(t),x['id']
+                  fields+=1; removed+=len(s)-len(t); n+=1
+              changed+=bool(n)
+          assert (changed,fields,removed)==(481,750,1022)
+          for name in ['app.js','quiz-sw.js']:
+              subprocess.run(['node','--check',str(folder/name)],check=True)
+          for script in re.findall(r'<script[^>]*>(.*?)</script>',(folder/'shell.html').read_text(),re.I|re.S):
+              if script.strip():
+                  with tempfile.NamedTemporaryFile(suffix='.js',mode='w',encoding='utf-8') as t:
+                      t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
+          for src,dst in [('shell.html','index.html'),('quiz-sw.js','quiz-sw.js')]:
+              (root/'quiz'/dst).write_bytes((folder/src).read_bytes())
+          after=hashes()
+          assert before.keys()<=after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
+          assert after.keys()-before.keys()=={'quiz/v115-t10/'+n for n in set(files)|{'version.json'}}
+          print('PASS test.10 five pinned COS files; only 1022 whitespace characters removed from 481 questions; 347 reused images and all 14 Mingpai files unchanged')
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
