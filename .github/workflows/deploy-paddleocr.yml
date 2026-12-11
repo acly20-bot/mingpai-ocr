@@ -400,6 +400,49 @@ jobs:
           assert after.keys()-before.keys()=={'quiz/v115-t10/'+n for n in set(files)|{'version.json'}}
           print('PASS test.10 five pinned COS files; only 1022 whitespace characters removed from 481 questions; 347 reused images and all 14 Mingpai files unchanged')
           PY
+      - name: Promote the phone-verified quiz to v1.1 without replacing its resources
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app')
+          quiz=root/'quiz'
+          source=quiz/'v115-t10'
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def tree():return {p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
+          def replace_exact(text,old,new,n):
+              assert text.count(old)==n,(old,text.count(old))
+              return text.replace(old,new)
+          before=tree()
+          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert all((quiz/v/'version.json').is_file() for v in ('v115-t6','v115-t8','v115-t9','v115-t10'))
+          assert sha((source/'version.json').read_bytes())=='42229f465a66cc0ea69a0b919ae7c664151ae8e167406b332aafa88e239c3209'
+          m=json.loads((source/'version.json').read_bytes())
+          assert (m['version'],m['questions'],m['image_files'])==('v1.1-test.10',1106,347)
+          for name,meta in m['files'].items():
+              b=(source/name).read_bytes()
+              assert (len(b),sha(b))==(meta['size'],meta['sha256']),name
+          assert (quiz/'index.html').read_bytes()==(source/'shell.html').read_bytes()
+          assert (quiz/'quiz-sw.js').read_bytes()==(source/'quiz-sw.js').read_bytes()
+          shell=(source/'shell.html').read_bytes().decode('utf-8')
+          worker=(source/'quiz-sw.js').read_bytes().decode('utf-8')
+          shell=replace_exact(shell,'<html lang="zh-CN">','<html lang="zh-CN" data-quiz-release="v1.1">',1)
+          shell=replace_exact(shell,'<title>辐射安全刷题工具 v1.1-test.10</title>','<title>辐射安全刷题工具 v1.1</title>',1)
+          shell=replace_exact(shell,'2022 年 1 月版题库 · v1.1-test.10</small>','2022 年 1 月版题库 · v1.1 正式版</small>',1)
+          worker=replace_exact(worker,'radquiz-shell-v115-t10-r1','radquiz-shell-v11-formal-r1',1)
+          worker=replace_exact(worker,"'radquiz-resources-v115-t10-r1'","'data-quiz-release=\"v1.1\"'",2)
+          for script in [worker,*re.findall(r'<script[^>]*>(.*?)</script>',shell,re.I|re.S)]:
+              if script.strip():
+                  with tempfile.NamedTemporaryFile(suffix='.js',mode='w',encoding='utf-8') as t:
+                      t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
+          (quiz/'index.html').write_bytes(shell.encode('utf-8'))
+          (quiz/'quiz-sw.js').write_bytes(worker.encode('utf-8'))
+          after=tree()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
+          print('PASS v1.1 formal shell and scoped worker only; all validated quiz resources, rollbacks and Mingpai files unchanged')
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
