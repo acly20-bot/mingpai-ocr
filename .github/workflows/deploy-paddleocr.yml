@@ -297,7 +297,12 @@ jobs:
               idx=(folder/names[0]).read_text()
               idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
               assert n==1
-              idx=rep(idx,old['shellRevision'],m['shellRevision'],1)
+              # Replace remaining shell references after updating the embedded manifest.
+              assert idx.count(old['shellRevision']) in (1,2)
+              idx=idx.replace(old['shellRevision'],m['shellRevision'])
+              assert old['shellRevision'] not in idx
+              assert json.loads(idx.split('const current=',1)[1].split(';\n',1)[0])==m
+              assert 'core.html?field=v12&rev='+m['shellRevision'] in idx
               core=(folder/names[1]).read_text()
               core=rep(rep(rep(rep(core,oldname,newname,1),oldhash,h,1),oldversion,newversion,1),old['shellRevision'],m['shellRevision'],4)
               sw=(folder/names[2]).read_text()
