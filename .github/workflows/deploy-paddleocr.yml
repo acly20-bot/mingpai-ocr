@@ -251,6 +251,92 @@ jobs:
           assert {k for k in before if before[k]!=after[k]}==set(names)|{'test-photoquality/'+n for n in names}
           print('PASS formal and test v1.22.2 use identical phone-accepted rebuild1 bytes; only eight entry files changed; rules unchanged')
           PY
+      - name: Apply AUCMA YC-1006 manufacturer rule to both v1.22.2 entries
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import copy,hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app')
+          oldname='recognition-rules-v1184-r15.json'
+          newname='recognition-rules-v1184-r16.json'
+          oldversion='v1.18.4-20261202-r15'
+          newversion='v1.18.4-20261214-r16'
+          oldhash='6337a07cbf903a78a5858c092be6a25077a4d8bd728d5d0282ecc1803d693f18'
+          rh='06d6b64efe044fa3583ebfc50f30e847487ec576faf3a236f87dc16d99f7cb1f'
+          runtime='index-v1222-lite-r6-c2-rebuild1.js'
+          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def tree():return {p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
+          def rep(s,a,b,n):
+              assert s.count(a)==n,(a,s.count(a))
+              return s.replace(a,b)
+          before=tree()
+          raw=(root/oldname).read_bytes()
+          assert sha(raw)==oldhash and (root/'test-photoquality'/oldname).read_bytes()==raw
+          oldpack=json.loads(raw)
+          assert oldpack['schemaVersion']==1 and oldpack['rulesVersion']==oldversion and len(oldpack['rules'])==100
+          assert any(x['id']=='v1183-issue-33' and x['set']=={'code':'55A0 6973 9009 28BG 0112'} for x in oldpack['rules'])
+          pack=copy.deepcopy(oldpack)
+          rule={'id':'aucma-yc1006-manufacturer','priority':16101,'match':{'containsAll':['YC-1006','澳柯玛股份有限公司'],'containsAny':['AUCMA','医用冷藏箱']},'set':{'manufacturer':'澳柯玛股份有限公司'},'stop':False,'note':'YC-1006铭牌厂家纠偏，排除客户服务中心后缀；保留既有编号规则'}
+          assert rule['id'] not in {x['id'] for x in pack['rules']}
+          assert rule['priority']>max(x.get('priority',0) for x in pack['rules'])
+          pack['rules'].append(rule)
+          pack.update(rulesVersion=newversion,updatedAt='2026-12-14',description=oldpack['description']+'；澳柯玛YC-1006厂家纠偏',supersedes=oldname)
+          assert pack['rules'][:-1]==oldpack['rules']
+          data=(json.dumps(pack,ensure_ascii=False,indent=2)+'\n').encode()
+          h=sha(data)
+          Path('/tmp/aucma-rules.json').write_bytes(data)
+          for folder,kind in [(root,'formal'),(root/'test-photoquality','test')]:
+              old=json.loads((folder/names[3]).read_text())
+              assert old['version']=='1.22.2' and old['mainJs']==runtime and old['runtimeSha256']==rh
+              assert (old['rules'],old['rulesVersion'],old['rulesSha256'])==(oldname,oldversion,oldhash)
+              assert old['releaseRevision']=='v1222-rebuild1-'+kind+'-r1'
+              assert old['shellRevision']=='v1222-rebuild1-'+kind+'-shell-r1'
+              m=dict(old,rules=newname,rulesVersion=newversion,rulesSha256=h,releaseRevision='v1222-rebuild1-'+kind+'-rules-r16',shellRevision='v1222-rebuild1-'+kind+'-shell-r16')
+              idx=(folder/names[0]).read_text()
+              idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
+              assert n==1
+              idx=rep(idx,old['shellRevision'],m['shellRevision'],1)
+              core=(folder/names[1]).read_text()
+              core=rep(rep(rep(rep(core,oldname,newname,1),oldhash,h,1),oldversion,newversion,1),old['shellRevision'],m['shellRevision'],4)
+              sw=(folder/names[2]).read_text()
+              sw=rep(rep(sw,oldname,newname,1),'mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'],1)
+              assert 'APP_VERSION="1.22.2"' in sw
+              for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+'\n']):
+                  (folder/name).write_text(source,encoding='utf-8')
+                  if name.endswith('.json'):continue
+                  scripts=[source] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',source,re.I|re.S)
+                  for script in scripts:
+                      if script.strip():
+                          with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                              f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+              (folder/newname).write_bytes(data)
+              assert sha((folder/newname).read_bytes())==m['rulesSha256']
+          after=tree()
+          assert after.keys()-before.keys()=={newname,'test-photoquality/'+newname}
+          assert before.keys()<=after.keys()
+          assert {k for k in before if before[k]!=after[k]}==set(names)|{'test-photoquality/'+n for n in names}
+          print('PASS 100 existing rules unchanged; 101 total; both v1.22.2 entries, new rule/cache revision:',h)
+          PY
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import vm from 'node:vm';
+          const src=fs.readFileSync('/tmp/recovery-runtime.mjs','utf8');
+          const extract=(start,end)=>{const a=src.indexOf(start),b=src.indexOf(end,a+start.length);assert(a>=0&&b>a);return src.slice(a,b)};
+          const pack=JSON.parse(fs.readFileSync('/tmp/aucma-rules.json','utf8'));
+          const ctx=vm.createContext({v1191FieldGuard:()=>{},v1202FieldRepair:()=>{},v12133RoleMaker:()=>{},v1174LoadRules:async()=>pack});
+          vm.runInContext(extract('function v1174RuleMatches(','function v1191FieldGuard(')+extract('async function v1174ApplyExternalRules(','let fieldBarDecoder;'),ctx);
+          const rule=pack.rules.find(x=>x.id==='aucma-yc1006-manufacturer');
+          const sample='AUCMA\n医用冷藏箱\nYC-1006\n售后服务单位\n澳柯玛股份有限公司客户服务中心\n澳柯玛股份有限公司\n出厂编号：55A0 6973 9009 28BG 0112\n--- 补拍 OCR 原文 ---\nYC-1006\n出厂编号：55A06973900928BG0112';
+          const rec=await ctx.v1174ApplyExternalRules({raw:sample,name:'医用冷藏箱',manufacturer:'澳柯玛股份有限公司客户服务中心',model:'YC-1006',code:'55A0 6973 9009 28BG 0112'});
+          assert.equal(rec.manufacturer,'澳柯玛股份有限公司');assert.equal(rec.name,'医用冷藏箱');assert.equal(rec.model,'YC-1006');assert.equal(rec.code,'55A0 6973 9009 28BG 0112');
+          const other=await ctx.v1174ApplyExternalRules({raw:'AUCMA\n医用冷藏箱\nYC-1006\n澳柯玛股份有限公司\n出厂编号：ABC12345',manufacturer:'澳柯玛股份有限公司客户服务中心',code:'ABC12345'});
+          assert.equal(other.manufacturer,'澳柯玛股份有限公司');assert.equal(other.code,'ABC12345');
+          for(const raw of ['YC-1006\n其他厂家','AUCMA\nYC-1007\n澳柯玛股份有限公司','澳柯玛股份有限公司客户服务中心\n其他品牌'])assert.equal(ctx.v1174RuleMatches(rule,raw),false);
+          console.log('PASS actual external rule application: supplied sample, another serial and three nonmatches');
+          JS
       - name: Add only the reviewed v1.1-test.6 quiz page
         run: |
           set -euo pipefail
