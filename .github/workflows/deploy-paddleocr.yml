@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.22.1 formal; v1.22.2-test.2 Lite R6 C2 RC1)
+name: Deploy Mingpai OCR (v1.22.1 formal; v1.22.2-test.2.1 Lite R6 C2 perf1)
 on:
   push:
     branches: [main]
@@ -37,21 +37,21 @@ jobs:
           import json
           d=json.load(open('/tmp/scf-health.json'))
           assert d['ok'] is True and d['configured'] is True and d['testOnly'] is False
-          assert d['version']=='5.2.7-v1222-lite-r6-c2-rc1' and d['syncProtocol']==1 and d['recoveryProtocol']==0
+          assert d['version']=='5.2.8-v1222-lite-r6-c2-perf1' and d['syncProtocol']==1 and d['recoveryProtocol']==0
           assert d['recoveryLookupRevision']==2
-          assert d['routeProtocol']==6 and d['routeConfigured'] is True and d['routeWrites'] is False
+          assert d['routeProtocol']==6 and d['routeConfigured'] is True and d['routeWrites'] is True
           assert d['recoveryLookupProtocol']==0 and d['recoveryRowLimited'] is True and d['recoveryWriteEnabled'] is False
           assert d['knowledgeSeedEntries']==6646
-          print('PASS RC1 sync route configuration; writes and recovery remain disabled; seed unchanged')
+          print('PASS perf1 sync route configuration; route writes enabled, recovery disabled; seed unchanged')
           PY
           curl --fail --silent --show-error --location --retry 2 --max-time 60 'https://1387910526-fhjoqqg0on.ap-guangzhou.tencentscf.com/health' -o /tmp/export-health.json
           python - <<'PY'
           import json
           d=json.load(open('/tmp/export-health.json'))
           s=json.load(open('/tmp/scf-health.json'))
-          assert d['ok'] is True and d['configured'] is True and d['version']=='1.1.3-v1222-lite-r6-c2-rc1'
+          assert d['ok'] is True and d['configured'] is True and d['version']=='1.1.4-v1222-lite-r6-c2-perf1' and d['exportPrefix'] is True
           assert (d['appToken'],d['tableId'])==(s['appToken'],s['tableId'])
-          print('PASS RC1 export configuration and shared original target')
+          print('PASS perf1 export prefix configuration and shared original target')
           PY
           curl --fail --silent --show-error --location --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1221-formal-r1.js' -o /tmp/runtime.mjs
           echo 'a7ef524a53186495e790122f740bcd0ae02d091bb34fb3269a0856d1b2468db1  /tmp/runtime.mjs' | sha256sum -c -
@@ -155,11 +155,11 @@ jobs:
           print('PASS reviewed dock shell, production runtime binding, both old-database routes and unchanged rules')
           PY
           node --test tools/multiphoto/merge.test.mjs
-      - name: Verify Lite R6 C2 RC1 COS runtime and switch only test entry
+      - name: Verify Lite R6 C2 perf1 COS runtime and switch only test entry
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1222-lite-r6-c2.js' -o /tmp/recovery-runtime.mjs
-          echo 'db53c7d7da1267c2a066c2707aaa31e7d999c59633fd61cecb1103d848781392  /tmp/recovery-runtime.mjs' | sha256sum -c -
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1222-lite-r6-c2-perf1.js' -o /tmp/recovery-runtime.mjs
+          echo '3ac249443eeebe6507469c91b6b28728b64bc26a199a6d216e7d11b36fd9bcf4  /tmp/recovery-runtime.mjs' | sha256sum -c -
           node --check /tmp/recovery-runtime.mjs
           python - <<'PY'
           import hashlib,json,re,subprocess,tempfile
@@ -171,10 +171,10 @@ jobs:
           old=json.loads((folder/names[3]).read_text())
           assert old['version']=='1.22.1' and old['mainJs']=='index-v1221-formal-r1.js'
           assert old['releaseRevision']=='v1221-test-r1' and old['shellRevision']=='v1221-test-shell-r1'
-          runtime='index-v1222-lite-r6-c2.js'
-          m=dict(old,version='1.22.2-test.2',publishedAt='2026-12-13',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='db53c7d7da1267c2a066c2707aaa31e7d999c59633fd61cecb1103d848781392',releaseRevision='v1222-lite-r6-c2-rc1-test-r1',shellRevision='v1222-lite-r6-c2-rc1-test-shell-r1')
+          runtime='index-v1222-lite-r6-c2-perf1.js'
+          m=dict(old,version='1.22.2-test.2.1',publishedAt='2026-12-13',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256='3ac249443eeebe6507469c91b6b28728b64bc26a199a6d216e7d11b36fd9bcf4',releaseRevision='v1222-lite-r6-c2-perf1-test-r1',shellRevision='v1222-lite-r6-c2-perf1-test-shell-r1')
           oldlabel='v1.22.1 测试入口（正式同版）'
-          label='v1.22.2-test.2 Lite R6 C2 RC1'
+          label='v1.22.2-test.2.1 Lite R6 C2 perf1'
           idx=(folder/names[0]).read_text()
           idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
           assert n==1 and idx.count(oldlabel)==1 and idx.count(old['shellRevision'])==1
@@ -184,7 +184,7 @@ jobs:
           core=core.replace(old['mainJs'],runtime).replace(old['shellRevision'],m['shellRevision']).replace(oldlabel,label)
           sw=(folder/names[2]).read_text()
           assert sw.count('APP_VERSION="1.22.1"')==1 and sw.count('mingpai-shell-'+old['releaseRevision'])==1
-          sw=sw.replace('APP_VERSION="1.22.1"','APP_VERSION="1.22.2-test.2"').replace('mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
+          sw=sw.replace('APP_VERSION="1.22.1"','APP_VERSION="1.22.2-test.2.1"').replace('mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
           for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+'\n']):
               (folder/name).write_text(source,encoding='utf-8')
               if name.endswith('.json'):continue
@@ -198,7 +198,7 @@ jobs:
           assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in names}
           assert json.loads((root/names[3]).read_text())['version']=='1.22.1'
           assert hashlib.sha256((folder/m['rules']).read_bytes()).hexdigest()==m['rulesSha256']
-          print('PASS Lite R6 C2 RC1 pinned runtime; only four test files changed; formal unchanged')
+          print('PASS Lite R6 C2 perf1 pinned runtime; only four test files changed; formal unchanged')
           PY
       - name: Add only the reviewed v1.1-test.6 quiz page
         run: |
