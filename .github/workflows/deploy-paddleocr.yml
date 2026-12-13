@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.22.1 formal; v1.22.2-test.2.3 Lite R6 C2 rebuild1)
+name: Deploy Mingpai OCR (v1.22.2 formal and test; Lite R6 C2 rebuild1)
 on:
   push:
     branches: [main]
@@ -199,6 +199,57 @@ jobs:
           assert json.loads((root/names[3]).read_text())['version']=='1.22.1'
           assert hashlib.sha256((folder/m['rules']).read_bytes()).hexdigest()==m['rulesSha256']
           print('PASS Lite R6 C2 rebuild1 pinned runtime; only four test files changed; formal unchanged')
+          PY
+      - name: Promote phone-verified rebuild1 to v1.22.2 formal and test
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from pathlib import Path
+          root=Path('app')
+          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
+          runtime='index-v1222-lite-r6-c2-rebuild1.js'
+          rh='06d6b64efe044fa3583ebfc50f30e847487ec576faf3a236f87dc16d99f7cb1f'
+          def hashes():return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          def rep(s,a,b,n):
+              assert s.count(a)==n,(a,s.count(a))
+              return s.replace(a,b)
+          before=hashes()
+          accepted=json.loads((root/'test-photoquality'/names[3]).read_text())
+          assert accepted['version']=='1.22.2-test.2.3' and accepted['mainJs']==runtime and accepted['runtimeSha256']==rh
+          for folder,kind,prevlabel,label in [
+              (root,'formal','v1.22.1 正式版','v1.22.2 正式版'),
+              (root/'test-photoquality','test','v1.22.2-test.2.3 Lite R6 C2 rebuild1','v1.22.2 测试入口（正式同版）')]:
+              old=json.loads((folder/names[3]).read_text())
+              assert old['version']==('1.22.1' if kind=='formal' else '1.22.2-test.2.3')
+              assert old['mainJs']==('index-v1221-formal-r1.js' if kind=='formal' else runtime)
+              assert old['rules']==accepted['rules'] and old['rulesSha256']==accepted['rulesSha256']
+              m=dict(old,version='1.22.2',publishedAt='2026-12-13',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256=rh,releaseRevision='v1222-rebuild1-'+kind+'-r1',shellRevision='v1222-rebuild1-'+kind+'-shell-r1')
+              idx=(folder/names[0]).read_text()
+              idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
+              assert n==1
+              idx=rep(rep(idx,prevlabel,label,1),old['shellRevision'],m['shellRevision'],1)
+              core=(folder/names[1]).read_text()
+              core=rep(rep(core,prevlabel,label,1),old['shellRevision'],m['shellRevision'],4)
+              assert core.count(old['mainJs'])==2
+              if kind=='formal':core=core.replace(old['mainJs'],runtime)
+              sw=(folder/names[2]).read_text()
+              sw=rep(rep(sw,'APP_VERSION="'+old['version']+'"','APP_VERSION="1.22.2"',1),'mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'],1)
+              assert 'mingpai-shell-'+m['releaseRevision'] in sw
+              for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+'\n']):
+                  (folder/name).write_text(source,encoding='utf-8')
+                  if name.endswith('.json'):continue
+                  scripts=[source] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',source,re.I|re.S)
+                  for script in scripts:
+                      if script.strip():
+                          with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
+                              f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+              assert hashlib.sha256((folder/m['rules']).read_bytes()).hexdigest()==m['rulesSha256']
+              assert json.loads((folder/names[3]).read_text())==m
+          after=hashes()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}==set(names)|{'test-photoquality/'+n for n in names}
+          print('PASS formal and test v1.22.2 use identical phone-accepted rebuild1 bytes; only eight entry files changed; rules unchanged')
           PY
       - name: Add only the reviewed v1.1-test.6 quiz page
         run: |
