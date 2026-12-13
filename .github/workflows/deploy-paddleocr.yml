@@ -293,13 +293,13 @@ jobs:
               assert (old['rules'],old['rulesVersion'],old['rulesSha256'])==(oldname,oldversion,oldhash)
               assert old['releaseRevision']=='v1222-rebuild1-'+kind+'-r1'
               assert old['shellRevision']=='v1222-rebuild1-'+kind+'-shell-r1'
-              m=dict(old,rules=newname,rulesVersion=newversion,rulesSha256=h,releaseRevision='v1222-rebuild1-'+kind+'-rules-r16',shellRevision='v1222-rebuild1-'+kind+'-shell-r16')
+              m=dict(old,rules=newname,rulesVersion=newversion,rulesSha256=h,releaseRevision='v1222-rebuild1-'+kind+'-rules-r16',shellRevision='v1222-rebuild1-'+kind+'-shell-rules16')
               idx=(folder/names[0]).read_text()
               idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
               assert n==1
-              # Replace remaining shell references after updating the embedded manifest.
-              assert idx.count(old['shellRevision']) in (1,2)
-              idx=idx.replace(old['shellRevision'],m['shellRevision'])
+              # Old and new revision tokens must not overlap.
+              assert old['shellRevision'] not in m['shellRevision']
+              idx=rep(idx,old['shellRevision'],m['shellRevision'],1)
               assert old['shellRevision'] not in idx
               assert json.loads(idx.split('const current=',1)[1].split(';\n',1)[0])==m
               assert 'core.html?field=v12&rev='+m['shellRevision'] in idx
