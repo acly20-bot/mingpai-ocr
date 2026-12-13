@@ -346,7 +346,7 @@ jobs:
           root=Path('app'); base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/quiz/v115-t6/'
           def hashes():
               return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
-          before=hashes(); assert len(before)==14 and not (root/'quiz').exists()
+          before=hashes(); assert len(before)==16 and not (root/'quiz').exists()
           folder=root/'quiz'/'v115-t6'; folder.mkdir(parents=True)
           def download(name):
               target=folder/name; target.parent.mkdir(parents=True,exist_ok=True)
@@ -368,7 +368,7 @@ jobs:
               subprocess.run(['node','--check',str(folder/f)],check=True)
           after=hashes(); assert all(after[k]==v for k,v in before.items())
           assert all(k.startswith('quiz/') for k in after.keys()-before.keys()) and len(after)-len(before)==247
-          print('PASS quiz test.6 manifest, 245 COS resources, 247 Pages quiz files, all 14 existing files unchanged')
+          print('PASS quiz test.6 manifest, 245 COS resources, 247 Pages quiz files, all 16 existing files unchanged')
           PY
       - name: Switch only quiz entry to reviewed v1.1-test.8 and retain test.6 mirror
         run: |
@@ -381,7 +381,7 @@ jobs:
           def hashes():
               return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
           before=hashes()
-          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert len([k for k in before if not k.startswith('quiz/')])==16
           assert (root/'quiz/v115-t6/version.json').is_file()
           folder=root/'quiz/v115-t8'; assert not folder.exists(); folder.mkdir()
           def download(name):
@@ -417,7 +417,7 @@ jobs:
           assert before.keys()<=after.keys()
           assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
           assert len(after.keys()-before.keys())==352 and all(k.startswith('quiz/v115-t8/') for k in after.keys()-before.keys())
-          print('PASS test.8 352 pinned COS resources; 1106 unique questions; both visual samples; test.6 mirror and all 14 Mingpai files unchanged')
+          print('PASS test.8 352 pinned COS resources; 1106 unique questions; both visual samples; test.6 mirror and all 16 Mingpai files unchanged')
           PY
       - name: Switch only quiz entry to reviewed v1.1-test.9 typography fix
         run: |
@@ -431,7 +431,7 @@ jobs:
           def hashes():
               return {p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
           before=hashes()
-          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert len([k for k in before if not k.startswith('quiz/')])==16
           assert (root/'quiz/v115-t6/version.json').is_file()
           assert not folder.exists(); folder.mkdir()
           def download(name):
@@ -470,7 +470,7 @@ jobs:
           assert before.keys()<=after.keys()
           assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
           assert after.keys()-before.keys()=={'quiz/v115-t9/'+n for n in set(files)|{'version.json'}}
-          print('PASS test.9 pinned five COS files, 347 reused images, byte-identical 1106 questions, old quiz mirrors and all 14 Mingpai files unchanged')
+          print('PASS test.9 pinned five COS files, 347 reused images, byte-identical 1106 questions, old quiz mirrors and all 16 Mingpai files unchanged')
           PY
       - name: Switch only quiz entry to reviewed v1.1-test.10 spacing fix
         run: |
@@ -483,7 +483,7 @@ jobs:
           def sha(b):return hashlib.sha256(b).hexdigest()
           def hashes():return {p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
           before=hashes()
-          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert len([k for k in before if not k.startswith('quiz/')])==16
           assert not folder.exists(); folder.mkdir()
           def download(name):
               target=folder/name
@@ -546,7 +546,7 @@ jobs:
           assert before.keys()<=after.keys()
           assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
           assert after.keys()-before.keys()=={'quiz/v115-t10/'+n for n in set(files)|{'version.json'}}
-          print('PASS test.10 five pinned COS files; only 1022 whitespace characters removed from 481 questions; 347 reused images and all 14 Mingpai files unchanged')
+          print('PASS test.10 five pinned COS files; only 1022 whitespace characters removed from 481 questions; 347 reused images and all 16 Mingpai files unchanged')
           PY
       - name: Promote the phone-verified quiz to v1.1 without replacing its resources
         run: |
@@ -563,7 +563,7 @@ jobs:
               assert text.count(old)==n,(old,text.count(old))
               return text.replace(old,new)
           before=tree()
-          assert len([k for k in before if not k.startswith('quiz/')])==14
+          assert len([k for k in before if not k.startswith('quiz/')])==16
           assert all((quiz/v/'version.json').is_file() for v in ('v115-t6','v115-t8','v115-t9','v115-t10'))
           assert sha((source/'version.json').read_bytes())=='42229f465a66cc0ea69a0b919ae7c664151ae8e167406b332aafa88e239c3209'
           m=json.loads((source/'version.json').read_bytes())
