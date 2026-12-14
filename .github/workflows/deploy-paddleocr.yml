@@ -625,21 +625,7 @@ jobs:
           oldlabel='v1.22.2 测试入口（正式同版）'
           label='v1.22.3-test.1 系统相机方向诊断'
           idx=(folder/names[0]).read_text()
-          idx,n=re.subn(r'^const current=\{[^\n]+\};        uses: actions/upload-pages-artifact@v3
-        with:
-          path: app
-  deploy:
-    if: github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-,lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
+          idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
           assert n==1
           idx=rep(rep(idx,oldlabel,label),old['shellRevision'],m['shellRevision'])
           assert json.loads(idx.split('const current=',1)[1].split(';\n',1)[0])==m
