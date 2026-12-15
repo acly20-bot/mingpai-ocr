@@ -664,6 +664,61 @@ jobs:
           assert {k for k in before if before[k]!=after[k]}==set(names)|{'test-photoquality/'+n for n in names}
           print('PASS v1.22.3 formal and test pinned runtime and COS model; only eight entry files updated, previous model mirror retained, rules and quiz unchanged')
           PY
+      - name: Bind reviewed Stage 5.1 and 5.2 candidate to the test entry only
+        run: |
+          set -euo pipefail
+          curl -fLsS --compressed --retry 2 --max-time 95 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1230-stage5-test2-r1.js' -o /tmp/mingpai-stage5-test2.mjs
+          echo "75e9de311c3198833bc55d8e4b15f0e744d83314c760266a1b96e8ecafa473b1  /tmp/mingpai-stage5-test2.mjs" | sha256sum -c -
+          node --check /tmp/mingpai-stage5-test2.mjs
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,re,subprocess,tempfile
+          root=Path("app");target=root/"test-photoquality"
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          tree=lambda:{p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+          def scoped_hashes(folder,names):
+              return {name:sha((folder/name).read_bytes()) for name in names}
+          def exact(text,old,new,n=1):
+              assert text.count(old)==n,(old,text.count(old),n)
+              return text.replace(old,new)
+          def binding(script):
+              return json.loads(script.split("const current=",1)[1].split(";\n",1)[0])
+          names=['index.html', 'core.html', 'coi-serviceworker.js', 'version-v118-test.json']
+          before=tree()
+          assert scoped_hashes(root,names)=={'index.html': 'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550', 'core.html': '6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a', 'coi-serviceworker.js': 'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424', 'version-v118-test.json': '9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8'}
+          assert scoped_hashes(target,names)=={'index.html': '2eef98b8d3d1bd4bca33328fe8c6ab8f57939c10bd1f1775b746346564411285', 'core.html': '8871a6563daab54dc316c94318b8a33340193cffb68a8083ec1033839721a69d', 'coi-serviceworker.js': '9114e521c860716b83f0ec8afb32c051bd94d52210b6d243c1943cc604a99c4e', 'version-v118-test.json': '2351ac5bbb683782b9b3a01acc3215d0ac589a762a66645a654e01c9e59af6d3'}
+          assert sha((target/"recognition-rules-v1184-r16.json").read_bytes())=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
+          assert sha((root/"recognition-rules-v1184-r16.json").read_bytes())=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
+          old=json.loads((target/names[3]).read_bytes())
+          assert old["version"]=="1.22.3" and old["mainJs"]=='index-v1223-camera-ori-formal-r1.js'
+          assert old["runtimeSha256"]=='01f6e74af2f6a85c4cfbd6ebdb769b039ba9195d95f1b491a79bdd902f003985' and old["rulesSha256"]=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
+          manifest=dict(old,version='1.23.0-test.2',mainJs='index-v1230-stage5-test2-r1.js',runtimeFiles=['index-v1230-stage5-test2-r1.js'],runtimeSha256='75e9de311c3198833bc55d8e4b15f0e744d83314c760266a1b96e8ecafa473b1',releaseRevision='v1230-stage5-test2-r1',shellRevision='v1230-stage5-test2-shell-r1')
+          idx=(target/names[0]).read_bytes().decode()
+          assert binding(idx)==old
+          idx,n=re.subn(r"^const current=\{[^\n]+\};$",lambda _: "const current="+json.dumps(manifest,ensure_ascii=False,separators=(",",":"))+";",idx,flags=re.M)
+          assert n==1
+          idx=exact(exact(idx,'v1.22.3 测试入口（正式同版）','v1.23.0-test.2 阶段5.1＋5.2性能验证'),old["shellRevision"],manifest["shellRevision"])
+          assert binding(idx)==manifest
+          core=(target/names[1]).read_bytes().decode()
+          core=exact(exact(exact(core,'v1.22.3 测试入口（正式同版）','v1.23.0-test.2 阶段5.1＋5.2性能验证'),old["shellRevision"],manifest["shellRevision"],4),old["mainJs"],manifest["mainJs"],2)
+          sw=(target/names[2]).read_bytes().decode()
+          sw=exact(exact(sw,'APP_VERSION="1.22.3"','APP_VERSION="1.23.0-test.2"'),"mingpai-shell-"+old["releaseRevision"],"mingpai-shell-"+manifest["releaseRevision"])
+          assert sha(Path("/tmp/mingpai-stage5-test2.mjs").read_bytes())==manifest["runtimeSha256"]
+          for name,source in zip(names,[idx,core,sw,json.dumps(manifest,ensure_ascii=False,indent=2)+"\n"]):
+              if name!="version-v118-test.json":
+                  scripts=[source] if name.endswith(".js") else re.findall(r"<script[^>]*>(.*?)</script>",source,re.I|re.S)
+                  for script in scripts:
+                      if script.strip():
+                          with tempfile.NamedTemporaryFile(mode="w",suffix=".mjs",encoding="utf-8") as handle:
+                              handle.write(script);handle.flush();subprocess.run(["node","--check",handle.name],check=True)
+              (target/name).write_bytes(source.encode())
+          after=tree()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={"test-photoquality/"+n for n in names}
+          assert scoped_hashes(target,names)=={'index.html': '1b61af296c007481c029a8912b53274fcf35c4c6f3e9d942af88691c3ae1408d', 'core.html': '5e3f730b71812bd7d5704d1d06a342674022aa9b178c6d621a6e5867d59521ce', 'coi-serviceworker.js': '7e3a329f1c49c619559ac92790645dd553faaad5df3cdfa279197e1d56b96958', 'version-v118-test.json': '34f34f17efe48453dc3e35e72211af0372f06d1b072de7856617e9f5718d2406'}
+          assert json.loads((root/names[3]).read_bytes())["version"]=="1.22.3"
+          print("PASS scoped Stage 5 test binding, exactly 4 test files; formal / quiz / r16 untouched")
+          PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
