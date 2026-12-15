@@ -697,13 +697,13 @@ jobs:
           assert.equal(png.format,'其他/非JPEG');assert.equal(png.stripped,null);
           console.log('PASS actual diagnostic JPEG parser: 8 orientation tags, exact APP1 removal, no EXIF, malformed and non-JPEG');
           JS
-      - name: Verify camera orientation candidate and publish test.2 only
+      - name: Verify COS camera model and publish test.2.1 only
         run: |
           set -euo pipefail
-          curl -fLsS --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1223-camera-ori-test2.js' -o /tmp/camera-test2.mjs
-          echo '55d628981c985da59fbeb0ecd2586c5e6cbc37a0e4728608ff8767605bbab867  /tmp/camera-test2.mjs' | sha256sum -c -
+          curl -fLsS --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1223-camera-ori-test2p1.js' -o /tmp/camera-test2.mjs
+          echo '0c38bfc20e224e2c3c7a61a055babfacfc976a0b3cc92ec9b770a0d2b86f54a4  /tmp/camera-test2.mjs' | sha256sum -c -
           node --check /tmp/camera-test2.mjs
-          curl -fLsS --retry 2 --max-time 120 'https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx' -o /tmp/camera-orientation-7330ab7.onnx
+          curl -fLsS --retry 2 --max-time 120 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/models/camera-orientation-7330ab7.onnx' -o /tmp/camera-orientation-7330ab7.onnx
           echo 'af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92  /tmp/camera-orientation-7330ab7.onnx' | sha256sum -c -
           python - <<'PY'
           import hashlib,json,re,subprocess,tempfile
@@ -719,15 +719,15 @@ jobs:
           before=tree()
           old=json.loads((folder/names[3]).read_text())
           formal=json.loads((root/names[3]).read_text())
-          runtime='index-v1223-camera-ori-test2.js'
-          rh='55d628981c985da59fbeb0ecd2586c5e6cbc37a0e4728608ff8767605bbab867'
+          runtime='index-v1223-camera-ori-test2p1.js'
+          rh='0c38bfc20e224e2c3c7a61a055babfacfc976a0b3cc92ec9b770a0d2b86f54a4'
           assert old['version']=='1.22.3-test.1' and formal['version']=='1.22.2'
           assert old['mainJs']==formal['mainJs']=='index-v1222-lite-r6-c2-rebuild1.js'
           assert old['rulesSha256']==formal['rulesSha256']=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
           assert sha(Path('/tmp/camera-test2.mjs').read_bytes())==rh
-          m=dict(old,version='1.22.3-test.2',publishedAt='2026-12-15',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256=rh,releaseRevision='v1223-camera-ori-test-b2',shellRevision='v1223-camera-ori-shell-b2')
+          m=dict(old,version='1.22.3-test.2.1',publishedAt='2026-12-15',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256=rh,releaseRevision='v1223-camera-ori-test-c21',shellRevision='v1223-camera-ori-shell-c21')
           oldlabel='v1.22.3-test.1 系统相机方向诊断'
-          label='v1.22.3-test.2 文字方向性能测试'
+          label='v1.22.3-test.2.1 文字方向性能测试'
           idx=(folder/names[0]).read_text()
           idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
           assert n==1
@@ -736,7 +736,7 @@ jobs:
           core=(folder/names[1]).read_text()
           core=rep(rep(rep(core,oldlabel,label),old['shellRevision'],m['shellRevision'],4),old['mainJs'],runtime,2)
           sw=(folder/names[2]).read_text()
-          sw=rep(rep(sw,'APP_VERSION="1.22.3-test.1"','APP_VERSION="1.22.3-test.2"'),'mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
+          sw=rep(rep(sw,'APP_VERSION="1.22.3-test.1"','APP_VERSION="1.22.3-test.2.1"'),'mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
           for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+'\n']):
               (folder/name).write_text(source,encoding='utf-8')
               if name.endswith('.json'):continue
@@ -754,7 +754,7 @@ jobs:
           assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in names}
           assert sha((folder/m['rules']).read_bytes())==m['rulesSha256']
           assert json.loads((root/names[3]).read_text())==formal
-          print('PASS test.2 candidate and pinned official model; formal, quiz, rules and test.1 diagnostic unchanged')
+          print('PASS test.2.1 candidate and pinned COS model; retain Pages mirror for previous test; formal, quiz, rules and diagnostic unchanged')
           PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
