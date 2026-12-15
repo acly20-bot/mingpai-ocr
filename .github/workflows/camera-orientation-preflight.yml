@@ -1,0 +1,84 @@
+name: Camera direction model preflight (no deployment)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/camera-orientation-preflight.yml'
+      - 'tools/camera-orientation/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact official model and verify integrity
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 2 --max-time 120 'https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx' -o /tmp/ori.onnx
+          echo 'af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92  /tmp/ori.onnx' | sha256sum -c -
+      - name: Actual ONNX inference, rotation mapping and warm timing
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet onnxruntime==1.22.1 pillow==11.3.0 numpy==2.2.6
+          python - <<'PY'
+          import time,statistics,math
+          import numpy as np
+          import onnxruntime as ort
+          from PIL import Image,ImageDraw,ImageFont
+          font='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+          bold='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+          opt=ort.SessionOptions();opt.intra_op_num_threads=1;opt.inter_op_num_threads=1
+          t=time.perf_counter();sess=ort.InferenceSession('/tmp/ori.onnx',sess_options=opt,providers=['CPUExecutionProvider'])
+          print('session_init_ms',round((time.perf_counter()-t)*1000,2))
+          inp=sess.get_inputs()[0];out=sess.get_outputs()[0]
+          print('input',inp.name,inp.shape,inp.type,'output',out.name,out.shape,out.type)
+          assert inp.shape[-3:]==[3,224,224] and inp.type=='tensor(float)'
+          def prep(im):
+              w,h=im.size;sc=256/min(w,h)
+              im=im.resize((int(w*sc),int(h*sc)),Image.Resampling.BILINEAR)
+              x=(im.width-224)//2;y=(im.height-224)//2
+              a=np.asarray(im.crop((x,y,x+224,y+224)),dtype=np.float32)/255
+              return np.ascontiguousarray(((a-np.array([.485,.456,.406],np.float32))/np.array([.229,.224,.225],np.float32)).transpose(2,0,1)[None])
+          def predict(im):
+              a=prep(im);t=time.perf_counter()
+              p=np.asarray(sess.run([out.name],{inp.name:a})[0]).reshape(-1)
+              ms=(time.perf_counter()-t)*1000
+              assert p.size==4 and np.isfinite(p).all()
+              if min(p)<0 or max(p)>1 or abs(sum(p)-1)>.03:
+                  p=np.exp(p-max(p));p=p/sum(p)
+              i=int(p.argmax());q=sorted(map(float,p),reverse=True)
+              return i,q[0],q[0]-q[1],ms
+          def draw_card(w,h,kind):
+              im=Image.new('RGB',(w,h),'#f4f4eb');d=ImageDraw.Draw(im)
+              d.rectangle((12,12,w-13,h-13),outline='#353535',width=3)
+              d.text((30,25),'MEDICAL EQUIPMENT',font=ImageFont.truetype(bold,34),fill='#111111')
+              rows=['Manufacturer: Sample Instruments','Product: Digital Patient Monitor','Model: TEST-3200','Serial Number: SN-123456789','Rated voltage: 220 V / 50 Hz','Power consumption: 85 W','Date of manufacture: 2026-01','Made for calibration testing','Reference number: A1234']
+              if kind=='document':rows+=['Inspection information','Please read these instructions','Keep this document for reference','Check the equipment before use']
+              dy=int((h-100)/len(rows))
+              for n,r in enumerate(rows):d.text((30,85+n*dy),r,font=ImageFont.truetype(font,min(25,dy-3)),fill='#202020')
+              return im
+          samples={'document':draw_card(740,1000,'document'),'nameplate':draw_card(740,510,'plate'),'square':draw_card(740,740,'plate')}
+          # PIL -angle rotates clockwise. A positive class angle is the correction in CCW coordinates.
+          passed=0;accepted_wrong=0;times=[];correct=0
+          for kind,im in samples.items():
+              for i in range(4):
+                  idx,prob,margin,ms=predict(im.rotate(-90*i,expand=True));times.append(ms)
+                  accepted=prob>=.90 and margin>=.30
+                  correct+=idx==i
+                  passed+=int(accepted and idx==i)
+                  accepted_wrong+=int(accepted and idx!=i)
+                  print(kind,'clockwise',90*i,'pred',idx*90,'confidence',round(prob,4),'margin',round(margin,4),'ms',round(ms,2),'accepted',accepted)
+          print('correct',correct,'/12; high_confidence_correct',passed,'; high_confidence_wrong',accepted_wrong)
+          t=prep(samples['nameplate'])
+          for _ in range(5):sess.run([out.name],{inp.name:t})
+          warm=[]
+          for _ in range(20):
+              start=time.perf_counter();sess.run([out.name],{inp.name:t});warm.append((time.perf_counter()-start)*1000)
+          print('warm CPU one-thread median_ms',round(statistics.median(warm),2),'max_ms',round(max(warm),2))
+          # A preflight is not proof of real phone or nameplate accuracy.
+          assert correct>=8 and passed>=4 and accepted_wrong==0, 'orientation mapping/quality gate failed; do not automatically rotate'
+          print('PASS actual official ONNX inference and conservative synthetic mapping gate; phone performance still unverified')
+          PY
