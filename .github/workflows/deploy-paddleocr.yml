@@ -1007,6 +1007,145 @@ jobs:
           print("PASS gzip bound to exactly four test output files, unchanged formal / quiz / r16 / ORT")
           PY
 
+      - name: Bind verified ORT transport gzip only to the test entry
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          cat > "$d/assets.json" <<'JSON'
+          [{"runtimeFile":"ort.bundle.min-DkPMIImt.js","cosFile":"ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js","wireBytes":112016,"wireSha256":"df262e630e075cc1d25abd35ddffde6f556be9cbe4a01f4cbe1576cc9f9cf397","decodedBytes":410492,"decodedSha256":"c6c4e552d9837648dedac19c3bcbefda434e6658bf9b4bd9d4bdc610fc8e3915","mime":"application/javascript"},{"runtimeFile":"ort-wasm-simd-threaded.jsep-MDYUKy93.wasm","cosFile":"ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm","wireBytes":6624630,"wireSha256":"9bf702a67a9afdd02571134dd51860177ef93e5320e723a13e64119cc536144b","decodedBytes":28312028,"decodedSha256":"3ad23231b5bd6d9dda55a7f84606315e0bf35b6750c28ee993c987c54cacab0f","mime":"application/wasm"}]
+          JSON
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/1.headers" -o "$d/1.gz" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js' > "$d/1.url"
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/2.headers" -o "$d/2.gz" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm' > "$d/2.url"
+          python - "$d" <<'PY'
+          from pathlib import Path
+          import gzip,hashlib,json,re,subprocess,sys,tempfile
+          folder=Path(sys.argv[1]);assets=json.loads((folder/'assets.json').read_text())
+          scope='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'
+          def one(index,item):
+           base=folder/str(index);headers=base.with_suffix('.headers').read_text();wire=base.with_suffix('.gz').read_bytes()
+           assert base.with_suffix('.url').read_text().strip()==scope+item['cosFile'],'Unexpected COS target: '+item['cosFile']
+           blocks=[x for x in re.split(r'\r?\n\r?\n',headers) if x.startswith('HTTP/')]
+           assert blocks and re.match(r'^HTTP/\S+\s+200(?:\s|$)',blocks[-1].splitlines()[0]),item['cosFile']
+           h={}
+           for ln in blocks[-1].splitlines()[1:]:
+            if ':' in ln:
+             k,v=ln.split(':',1);h.setdefault(k.lower().strip(),[]).append(v.strip())
+           assert [v.lower() for v in h.get('content-encoding',[])]==['gzip'],(item['cosFile'],h.get('content-encoding'))
+           typ=h.get('content-type',[]);allowed=({'application/javascript','text/javascript'} if item['mime']=='application/javascript' else {'application/wasm'})
+           assert len(typ)==1 and typ[0].split(';')[0].strip().lower() in allowed,(item['cosFile'],typ)
+           assert h.get('access-control-allow-origin') in [['*'],['https://acly20-bot.github.io']],(item['cosFile'],h.get('access-control-allow-origin'))
+           dispo=[v.lower() for v in h.get('content-disposition',[])]
+           assert len(dispo)<=1,dispo
+           if dispo and dispo[0].startswith('attachment'):
+            assert dispo==['attachment'] and [v.lower() for v in h.get('x-cos-force-download',[])]==['true'],(item['cosFile'],dispo)
+           cc=[x.strip().lower() for x in ','.join(h.get('cache-control',[])).split(',')]
+           ages=[int(x.split('=')[1]) for x in cc if re.fullmatch(r'max-age=\d+',x)]
+           assert 'public' in cc and 'immutable' in cc and not set(cc).intersection(('no-cache','no-store','private')) and len(ages)==1 and ages[0]>=86400,(item['cosFile'],cc)
+           hsh=lambda b:hashlib.sha256(b).hexdigest()
+           assert (len(wire),hsh(wire))==(item['wireBytes'],item['wireSha256']),('wire bytes mismatch',item['cosFile'])
+           raw=gzip.decompress(wire)
+           assert (len(raw),hsh(raw))==(item['decodedBytes'],item['decodedSha256']),('decoded bytes mismatch',item['cosFile'])
+           if item['mime']=='application/javascript':
+            with tempfile.NamedTemporaryFile(suffix='.mjs') as t:
+             t.write(raw);t.flush();subprocess.run(['node','--check',t.name],check=True)
+           else:
+            assert raw[:8]==b'\x00asm\x01\x00\x00\x00',item['cosFile']
+            with tempfile.NamedTemporaryFile(suffix='.wasm') as t:
+             t.write(raw);t.flush()
+             subprocess.run(['node','-e','const b=require("fs").readFileSync(process.argv[1]);if(!WebAssembly.validate(b))process.exit(1);',t.name],check=True)
+           print('PASS ORT headers, compressed SHA/length and decoded SHA/length',item['cosFile'])
+          assert len(assets)==2
+          for i,item in enumerate(assets,1):one(i,item)
+          PY
+          python - app/test-photoquality app/test-photoquality "$d/assets.json" <<'PY'
+          from pathlib import Path
+          import base64,gzip,hashlib,json,re,subprocess,sys,tempfile
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          a,b=map(Path,sys.argv[1:3]);assets=json.loads(Path(sys.argv[3]).read_text())
+          root=a.parent
+          assert a.resolve()==b.resolve() and a.name=="test-photoquality" and root.name=="app"
+          tree=lambda:{p.relative_to(root).as_posix():H(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+          initial=tree()
+          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
+          previous={'index.html':'3b22bd8f4e2529456a01f0b5479d3097004d6a0466899b9857337e43e2279a1b','core.html':'2069c8e8e6d60f74ee33085ee01016e361da6070ae34b33fb4d6bd018296926d','coi-serviceworker.js':'99906e39dda8cc0d74101cfdee162cf7073ff2e144367b32b2f13b9586a9631d','version-v118-test.json':'541c29fdb340aa458a9390f89d83354d9b82494aef28f3e794a878f9b4301d21'}
+          def hashes(folder):return {n:H((folder/n).read_bytes()) for n in names}
+          assert hashes(a)==previous,(a,hashes(a),previous)
+          assert hashes(root)=={'index.html': 'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550', 'core.html': '6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a', 'coi-serviceworker.js': 'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424', 'version-v118-test.json': '9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8'}
+          assert H((root/"recognition-rules-v1184-r16.json").read_bytes())=="5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7"
+          assert H((a/"recognition-rules-v1184-r16.json").read_bytes())=="5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7"
+          assert assets==[{'runtimeFile': 'ort.bundle.min-DkPMIImt.js', 'cosFile': 'ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js', 'wireBytes': 112016, 'wireSha256': 'df262e630e075cc1d25abd35ddffde6f556be9cbe4a01f4cbe1576cc9f9cf397', 'decodedBytes': 410492, 'decodedSha256': 'c6c4e552d9837648dedac19c3bcbefda434e6658bf9b4bd9d4bdc610fc8e3915', 'mime': 'application/javascript'}, {'runtimeFile': 'ort-wasm-simd-threaded.jsep-MDYUKy93.wasm', 'cosFile': 'ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm', 'wireBytes': 6624630, 'wireSha256': '9bf702a67a9afdd02571134dd51860177ef93e5320e723a13e64119cc536144b', 'decodedBytes': 28312028, 'decodedSha256': '3ad23231b5bd6d9dda55a7f84606315e0bf35b6750c28ee993c987c54cacab0f', 'mime': 'application/wasm'}]
+          old=json.loads((a/names[-1]).read_bytes())
+          assert old["version"]=="1.23.0-test.5" and old["mainJs"]=="index-v1230-stage53-gzip-test5-r1.js"
+          assert old['runtimeSha256']=='0e2efc12ee136702b2309f4dcd0a40a0568959c58b1354da2688071755b9b15f' and old['rulesSha256']=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
+          assert {x["runtimeFile"] for x in assets}=={"ort.bundle.min-DkPMIImt.js","ort-wasm-simd-threaded.jsep-MDYUKy93.wasm"}
+          m=dict(old,version='1.23.0-test.6',releaseRevision='v1230-stage53-ort-gzip-test6-r1',shellRevision='v1230-stage53-ort-gzip-test6-shell-r1',ortTransport=assets)
+          assert m["runtimeFiles"]==[old["mainJs"]] # ORT stays on its existing on-demand paths, not release prefetch.
+          def exact(s,x,y,count=1):
+           assert s.count(x)==count,(x,s.count(x),count)
+           return s.replace(x,y)
+          def embedded(src): return json.loads(src.split("const current=",1)[1].split(";\n",1)[0])
+          old_label='v1.23.0-test.5 主程序压缩验证'
+          new_label='v1.23.0-test.6 ORT压缩验证'
+          idx=(a/names[0]).read_text()
+          assert embedded(idx)==old
+          idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _:'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
+          assert n==1
+          idx=exact(exact(idx,old_label,new_label),old["shellRevision"],m["shellRevision"])
+          assert embedded(idx)==m
+          core=(a/names[1]).read_text()
+          core=exact(exact(core,old_label,new_label),old["shellRevision"],m["shellRevision"],8)
+          sw=(a/names[2]).read_text()
+          sw=exact(exact(sw,'APP_VERSION="1.23.0-test.5"','APP_VERSION="1.23.0-test.6"'),"mingpai-shell-"+old["releaseRevision"],"mingpai-shell-"+m["releaseRevision"])
+          ort_names={x["runtimeFile"]:dict(path=x["cosFile"],mime=x["mime"],sri="sha256-"+base64.b64encode(bytes.fromhex(x["decodedSha256"])).decode()) for x in assets}
+          sw=exact(sw,'const runtimePrefix=new URL("./runtime/",scopeUrl).pathname;',
+          'const runtimePrefix=new URL("./runtime/",scopeUrl).pathname;\nconst ORT_GZIP='+json.dumps(ort_names,separators=(',',':'))+';')
+          sw=exact(sw,'async function fetchRuntimeByRel(rel,requestKey,event){','''async function fetchOrtTransport(ort,target,options){
+            // Unsupported integrity APIs retain the original unmodified asset path.
+            let integritySupported=false;
+            try{integritySupported=new Request(target,{mode:"cors",integrity:ort.sri}).integrity===ort.sri;}catch{}
+            if(!integritySupported)return {up:await fetch(target,options),cleanWire:false};
+            const typeOK=res=>{
+              const mime=(res.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase();
+              return ort.mime==="application/wasm"?mime==="application/wasm":mime==="application/javascript"||mime==="text/javascript";
+            };
+            try{
+              const up=await fetch(new URL(ort.path,COS_RUNTIME),{...options,cache:"force-cache",integrity:ort.sri});
+              if(!up.ok||!typeOK(up)){
+                await up.body?.cancel().catch(()=>{});
+                throw new Error("compressed ORT status/MIME");
+              }
+              return {up,cleanWire:true};
+            }catch(err){
+              console.debug("ORT 压缩资源暂不可用，回到原资源",err);
+              const up=await fetch(target,{...options,integrity:ort.sri});
+              return {up,cleanWire:true};
+            }
+          }
+          async function fetchRuntimeByRel(rel,requestKey,event){''')
+          sw=exact(sw,'  const compressed=rel===GZIP_RUNTIME_FILE;',
+          '''  const compressed=rel===GZIP_RUNTIME_FILE;
+            const ort=Object.prototype.hasOwnProperty.call(ORT_GZIP,rel)&&(!requestKey||(requestKey.method==="GET"&&!requestKey.headers.has("Range")))?ORT_GZIP[rel]:null;''')
+          sw=exact(sw,'  const up=await fetch(target,options);',
+          '''  const {up,cleanWire}=ort?await fetchOrtTransport(ort,target,options):{up:await fetch(target,options),cleanWire:compressed};''')
+          sw=exact(sw,'  if(compressed){h.delete("Content-Encoding");h.delete("Content-Length");}',
+          '''  if(cleanWire){h.delete("Content-Encoding");h.delete("Content-Length");}''')
+          for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+"\n"]):
+           if name!=names[-1]:
+            scripts=[source] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',source,re.S|re.I)
+            for script in scripts:
+             if script.strip():
+              with tempfile.NamedTemporaryFile(mode='w',suffix='.mjs',encoding='utf-8') as t:
+               t.write(script);t.flush();subprocess.run(['node','--check',t.name],check=True)
+           (b/name).write_bytes(source.encode())
+          final=tree()
+          assert initial.keys()==final.keys()
+          assert {k for k in initial if initial[k]!=final[k]}=={"test-photoquality/"+n for n in names}
+          assert hashes(root)=={'index.html': 'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550', 'core.html': '6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a', 'coi-serviceworker.js': 'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424', 'version-v118-test.json': '9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8'}
+          assert hashes(b)=={'index.html': 'b6cb3b99338a20235eafda38da8cf060e92def3d8182fbf7d3b2e9e11748f598', 'core.html': 'dcf2505c6d2bfdb5204a570048ceac7698558d706909a0fcd6f6266e1c70a9cc', 'coi-serviceworker.js': '954bb5f769e9ee97a9572d98c386ae96fb427dcb4a33c9a62dac526b8c80be47', 'version-v118-test.json': 'b10bc0038823e9d265941ec70b003c109d4e0c28819af1b110fb9bee35ca4920'}
+          print("PASS test.6 only four test outputs changed; unchanged formal / quiz / r16 / main gzip")
+          PY
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
