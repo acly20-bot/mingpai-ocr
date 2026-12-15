@@ -597,112 +597,12 @@ jobs:
           assert {k for k in before if before[k]!=after[k]}=={'quiz/index.html','quiz/quiz-sw.js'}
           print('PASS v1.1 formal shell and scoped worker only; all validated quiz resources, rollbacks and Mingpai files unchanged')
           PY
-      - name: Add v1.22.3-test.1 system-camera direction diagnostic only to test route
+      - name: Verify COS camera model and publish test.3 only
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import hashlib,json,re,subprocess,tempfile
-          from pathlib import Path
-          root=Path('app')
-          folder=root/'test-photoquality'
-          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
-          def sha(b):return hashlib.sha256(b).hexdigest()
-          def tree():return {p.relative_to(root).as_posix():sha(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
-          def rep(s,a,b,n=1):
-              assert s.count(a)==n,(a,s.count(a))
-              return s.replace(a,b)
-          before=tree()
-          old=json.loads((folder/names[3]).read_text())
-          formal=json.loads((root/names[3]).read_text())
-          rh='06d6b64efe044fa3583ebfc50f30e847487ec576faf3a236f87dc16d99f7cb1f'
-          assert old['version']==formal['version']=='1.22.2'
-          assert old['mainJs']==formal['mainJs']=='index-v1222-lite-r6-c2-rebuild1.js'
-          assert old['runtimeSha256']==formal['runtimeSha256']==rh
-          assert old['rulesSha256']==formal['rulesSha256']=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
-          assert old['releaseRevision']=='v1222-rebuild1-test-rules-r16'
-          assert old['shellRevision']=='v1222-rebuild1-test-shell-rules16'
-          m=dict(old,version='1.22.3-test.1',publishedAt='2026-12-14',releaseRevision='v1223-camera-diag-test-a1',shellRevision='v1223-camera-diag-shell-a1')
-          oldlabel='v1.22.2 测试入口（正式同版）'
-          label='v1.22.3-test.1 系统相机方向诊断'
-          idx=(folder/names[0]).read_text()
-          idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
-          assert n==1
-          idx=rep(rep(idx,oldlabel,label),old['shellRevision'],m['shellRevision'])
-          assert json.loads(idx.split('const current=',1)[1].split(';\n',1)[0])==m
-          core=(folder/names[1]).read_text()
-          core=rep(rep(core,oldlabel,label),old['shellRevision'],m['shellRevision'],4)
-          summary='</summary>\n\n    <div class="advanced-block">\n      <div class="sectiontitle">OCR 双引擎</div>'
-          link='</summary>\n\n    <div class="advanced-block"><a class="btn secondary" style="display:inline-block;text-decoration:none" href="./camera-direction.html" target="_blank" rel="noopener">系统相机方向诊断（临时）</a><p class="hint">仅内存对照，不识别、不新增记录。</p></div>\n\n    <div class="advanced-block">\n      <div class="sectiontitle">OCR 双引擎</div>'
-          core=rep(core,summary,link)
-          sw=(folder/names[2]).read_text()
-          sw=rep(rep(sw,'APP_VERSION="1.22.2"','APP_VERSION="1.22.3-test.1"'),'mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
-          for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+'\n']):
-              (folder/name).write_text(source,encoding='utf-8')
-          runtime=Path('/tmp/recovery-runtime.mjs').read_bytes()
-          assert sha(runtime)==rh
-          src=runtime.decode('utf-8')
-          def extract(a,b):
-              assert src.count(a)==src.count(b)==1,(a,b,src.count(a),src.count(b))
-              i=src.index(a);j=src.index(b,i+len(a))
-              return src[i:j].rstrip()
-          funcs='\n'.join(extract(a,b) for a,b in [
-              ('function Yg(i,N){return new Promise','async function v1187JpegDirectSafe'),
-              ('async function v1187JpegDirectSafe(blob)','async function Lg(i,N)'),
-              ('function cg(i){return new Promise(N=>','// v1221:'),
-              ('async function v1221CropOriginalSafe(photo)','function UI(i,opt=null)'),
-              ('function UI(i,opt=null)','function Bg(i)'),
-              ('function v146MakeEditPhoto(i)','function v118RetryStatusNoRender')])
-          template=Path('tools/camera-direction/diagnostic.html').read_text()
-          diag=rep(template,'__MINGPAI_EXACT_CROP_FUNCTIONS__',funcs)
-          assert 'capture="environment"' in diag and "connect-src 'none'" in diag
-          assert not re.search(r'\b(?:indexedDB|localStorage|sessionStorage|fetch|XMLHttpRequest|sendBeacon)\b',diag)
-          assert '<script src=' not in diag and '</script>' not in funcs
-          (folder/'camera-direction.html').write_text(diag,encoding='utf-8')
-          for name in [*names,'camera-direction.html']:
-              if name.endswith('.json'):continue
-              source=(folder/name).read_text()
-              scripts=[source] if name.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',source,re.I|re.S)
-              for script in scripts:
-                  if script.strip():
-                      with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w',encoding='utf-8') as f:
-                          f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
-          after=tree()
-          assert before.keys()<=after.keys()
-          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in names}
-          assert after.keys()-before.keys()=={'test-photoquality/camera-direction.html'}
-          assert sha((folder/m['rules']).read_bytes())==m['rulesSha256']
-          assert json.loads((root/names[3]).read_text())==formal
-          print('PASS only four test entry files changed plus memory-only diagnostic; formal, rules, quiz and actual runtime unchanged')
-          PY
-          node --input-type=module <<'JS'
-          import fs from 'node:fs';
-          import vm from 'node:vm';
-          import assert from 'node:assert/strict';
-          const src=fs.readFileSync('app/test-photoquality/camera-direction.html','utf8');
-          const a=src.indexOf('const SOF=new Set('), b=src.indexOf('function decodeImage(',a);
-          const x=src.indexOf('function withOrientation('), y=src.indexOf('async function calibrate(',x);
-          assert(a>=0&&b>a&&x>=0&&y>x);
-          const ctx=vm.createContext({Blob,Uint8Array,DataView});
-          vm.runInContext(src.slice(a,b)+src.slice(x,y),ctx);
-          const base=new Blob([new Uint8Array([255,216,255,192,0,11,8,0,48,0,80,1,1,17,0,255,218,0,8,1,1,0,0,63,0,255,217])],{type:'image/jpeg'});
-          for(const o of [1,2,3,4,5,6,7,8]){
-            const file=ctx.withOrientation(base,o), m=await ctx.inspectJPEG(file);
-            assert.equal(m.complete,true);assert.equal(m.width,80);assert.equal(m.height,48);assert.equal(m.orientations[0],o);assert.equal(m.app1,1);
-            assert.deepEqual(new Uint8Array(await m.stripped.arrayBuffer()),new Uint8Array(await base.arrayBuffer()));
-          }
-          const no=await ctx.inspectJPEG(base);assert.equal(no.orientations.length,0);assert.equal(no.complete,true);
-          const bad=await ctx.inspectJPEG(new Blob([new Uint8Array([255,216,255,225,255,255])]));
-          assert.equal(bad.complete,false);assert.equal(bad.stripped,null);
-          const png=await ctx.inspectJPEG(new Blob([new Uint8Array([137,80,78,71])]));
-          assert.equal(png.format,'其他/非JPEG');assert.equal(png.stripped,null);
-          console.log('PASS actual diagnostic JPEG parser: 8 orientation tags, exact APP1 removal, no EXIF, malformed and non-JPEG');
-          JS
-      - name: Verify COS camera model and publish test.2.1 only
-        run: |
-          set -euo pipefail
-          curl -fLsS --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1223-camera-ori-test2p1.js' -o /tmp/camera-test2.mjs
-          echo '0c38bfc20e224e2c3c7a61a055babfacfc976a0b3cc92ec9b770a0d2b86f54a4  /tmp/camera-test2.mjs' | sha256sum -c -
-          node --check /tmp/camera-test2.mjs
+          curl -fLsS --retry 2 --max-time 90 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1223-camera-ori-test3.js' -o /tmp/camera-test3.mjs
+          echo '2cf3bd301d7406e1aad60285cdb5a89aee2cb647fc9fd42d94db6085ddc2e490  /tmp/camera-test3.mjs' | sha256sum -c -
+          node --check /tmp/camera-test3.mjs
           curl -fLsS --retry 2 --max-time 120 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/models/camera-orientation-7330ab7.onnx' -o /tmp/camera-orientation-7330ab7.onnx
           echo 'af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92  /tmp/camera-orientation-7330ab7.onnx' | sha256sum -c -
           python - <<'PY'
@@ -719,15 +619,15 @@ jobs:
           before=tree()
           old=json.loads((folder/names[3]).read_text())
           formal=json.loads((root/names[3]).read_text())
-          runtime='index-v1223-camera-ori-test2p1.js'
-          rh='0c38bfc20e224e2c3c7a61a055babfacfc976a0b3cc92ec9b770a0d2b86f54a4'
-          assert old['version']=='1.22.3-test.1' and formal['version']=='1.22.2'
+          runtime='index-v1223-camera-ori-test3.js'
+          rh='2cf3bd301d7406e1aad60285cdb5a89aee2cb647fc9fd42d94db6085ddc2e490'
+          assert old['version']=='1.22.2' and formal['version']=='1.22.2'
           assert old['mainJs']==formal['mainJs']=='index-v1222-lite-r6-c2-rebuild1.js'
           assert old['rulesSha256']==formal['rulesSha256']=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
-          assert sha(Path('/tmp/camera-test2.mjs').read_bytes())==rh
-          m=dict(old,version='1.22.3-test.2.1',publishedAt='2026-12-15',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256=rh,releaseRevision='v1223-camera-ori-test-c21',shellRevision='v1223-camera-ori-shell-c21')
-          oldlabel='v1.22.3-test.1 系统相机方向诊断'
-          label='v1.22.3-test.2.1 文字方向性能测试'
+          assert sha(Path('/tmp/camera-test3.mjs').read_bytes())==rh
+          m=dict(old,version='1.22.3-test.3',publishedAt='2026-12-15',mainJs=runtime,runtimeFiles=[runtime],runtimeSha256=rh,releaseRevision='v1223-camera-ori-test-d3',shellRevision='v1223-camera-ori-shell-d3')
+          oldlabel='v1.22.2 测试入口（正式同版）'
+          label='v1.22.3-test.3 相机方向收尾测试'
           idx=(folder/names[0]).read_text()
           idx,n=re.subn(r'^const current=\{[^\n]+\};$',lambda _: 'const current='+json.dumps(m,ensure_ascii=False,separators=(',',':'))+';',idx,flags=re.M)
           assert n==1
@@ -736,7 +636,7 @@ jobs:
           core=(folder/names[1]).read_text()
           core=rep(rep(rep(core,oldlabel,label),old['shellRevision'],m['shellRevision'],4),old['mainJs'],runtime,2)
           sw=(folder/names[2]).read_text()
-          sw=rep(rep(sw,'APP_VERSION="1.22.3-test.1"','APP_VERSION="1.22.3-test.2.1"'),'mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
+          sw=rep(rep(sw,'APP_VERSION="1.22.2"','APP_VERSION="1.22.3-test.3"'),'mingpai-shell-'+old['releaseRevision'],'mingpai-shell-'+m['releaseRevision'])
           for name,source in zip(names,[idx,core,sw,json.dumps(m,ensure_ascii=False,indent=2)+'\n']):
               (folder/name).write_text(source,encoding='utf-8')
               if name.endswith('.json'):continue
@@ -748,13 +648,15 @@ jobs:
           model='camera-orientation-7330ab7.onnx'
           (folder/model).write_bytes(Path('/tmp/'+model).read_bytes())
           assert sha((folder/model).read_bytes())=='af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92'
+          assert not (folder/'camera-direction.html').exists()
+          assert './camera-direction.html' not in (folder/'core.html').read_text()
           after=tree()
           assert before.keys()<=after.keys()
           assert after.keys()-before.keys()=={'test-photoquality/'+model}
           assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in names}
           assert sha((folder/m['rules']).read_bytes())==m['rulesSha256']
           assert json.loads((root/names[3]).read_text())==formal
-          print('PASS test.2.1 candidate and pinned COS model; retain Pages mirror for previous test; formal, quiz, rules and diagnostic unchanged')
+          print('PASS test.3 candidate and pinned COS model; temporary diagnostic removed; retain previous Pages model mirror; formal, quiz and rules unchanged')
           PY
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
