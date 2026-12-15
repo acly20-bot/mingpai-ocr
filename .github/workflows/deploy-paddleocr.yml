@@ -837,6 +837,176 @@ jobs:
           print("PASS scoped test.4 binding, only 4 test files changed; formal, quiz, r16 untouched")
           PY
 
+      - name: Bind verified main-program gzip only to the test entry
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          # Ask for gzip, but do not use curl --compressed here: verify the exact wire bytes.
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/headers" -o "$d/runtime.gz" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1230-stage53-gzip-test5-r1.js' > "$d/final-url"
+          python - "$d/headers" "$d/runtime.gz" "$d/final-url" <<'PY'
+          from pathlib import Path
+          import gzip,hashlib,re,subprocess,sys,tempfile
+          headers=Path(sys.argv[1]).read_text(errors='strict')
+          wire=Path(sys.argv[2]).read_bytes()
+          blocks=[x for x in re.split(r'\r?\n\r?\n',headers) if x.startswith('HTTP/')]
+          assert blocks,'No HTTP status line'
+          last=blocks[-1].splitlines()
+          assert re.match(r'^HTTP/\S+\s+200(?:\s|$)',last[0]),last[0]
+          h={}
+          for line in last[1:]:
+              if ':' in line:
+                  key,value=line.split(':',1)
+                  h.setdefault(key.lower().strip(),[]).append(value.strip())
+          assert [v.lower() for v in h.get('content-encoding',[])]==['gzip'],f"Content-Encoding must be exactly gzip: {h.get('content-encoding')}"
+          assert len(h.get('content-type',[]))==1 and h['content-type'][0].split(';')[0].strip().lower() in ('text/javascript','application/javascript'),h.get('content-type')
+          assert h.get('access-control-allow-origin') in [['*'],['https://acly20-bot.github.io']],h.get('access-control-allow-origin')
+          verified_url=Path(sys.argv[3]).read_text().strip()
+          assert verified_url=='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1230-stage53-gzip-test5-r1.js', 'Unexpected COS download target'
+          content_disposition=[v.lower() for v in h.get('content-disposition',[])]
+          assert len(content_disposition)<=1,content_disposition
+          if content_disposition and content_disposition[0].startswith('attachment'):
+              # Only the forced policy response for this known COS default domain:
+              # exact same object verified as a CORS module with SRI, and through the Service Worker proxy.
+              assert content_disposition==['attachment'] and [v.lower() for v in h.get('x-cos-force-download',[])]==['true'], 'Unexpected forced download response'
+          cc=[x.strip().lower() for x in ','.join(h.get('cache-control',[])).split(',')]
+          ages=[int(z.split('=')[1]) for z in cc if re.fullmatch(r'max-age=\d+',z)]
+          assert 'public' in cc and 'immutable' in cc and not set(cc).intersection(('no-cache','no-store','private')) and len(ages)==1 and ages[0]>=86400,cc
+          assert len(wire)==3568991 and hashlib.sha256(wire).hexdigest()=='2f87f6d78f5dfac483993efead3e4166bfa1817ebdf5a739e895e2aa26db1628','Unexpected compressed COS object bytes'
+          plain=gzip.decompress(wire)
+          assert len(plain)==10933216 and hashlib.sha256(plain).hexdigest()=='0e2efc12ee136702b2309f4dcd0a40a0568959c58b1354da2688071755b9b15f','Decoded JS does not equal reviewed test.4'
+          with tempfile.NamedTemporaryFile(suffix='.mjs') as t:
+              t.write(plain);t.flush();subprocess.run(['node','--check',t.name],check=True)
+          print('PASS COS HTTP headers, compressed SHA/length, and exact decoded test.4 SHA')
+          PY
+          python - app/test-photoquality app/test-photoquality "$d/runtime.gz" <<'PY'
+          from pathlib import Path
+          import base64,gzip,hashlib,json,re,subprocess,sys,tempfile
+          H=lambda p:hashlib.sha256(p).hexdigest()
+          a,b=map(Path,sys.argv[1:3]); encoded=Path(sys.argv[3]).read_bytes()
+          root=a.parent
+          assert a.resolve()==b.resolve() and a.name=="test-photoquality" and root.name=="app"
+          tree=lambda:{p.relative_to(root).as_posix():H(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+          initial=tree()
+          names=['index.html','core.html','coi-serviceworker.js','version-v118-test.json']
+          old_hashes={'index.html':'9a077a7cdc451fe620e315ed652e2c8564e6f2945ea1d58f46e374ef5df292a9','core.html':'ec03c8717bcef57bf36cade47fb2af5146f30f7e0d4a0862970ce28360b1880d','coi-serviceworker.js':'1eec7ccba8e608ca637a1b7d8fafc4d3c3fe5d6fa767b54960f6964471cd3345','version-v118-test.json':'a287e1805072a8227d7444e770a384a7b80ce5bf7e1ba03e9f28c1d6c73b3217'}
+          def hashes(folder):return {k:H((folder/k).read_bytes()) for k in names}
+          assert hashes(a)==old_hashes,(a,hashes(a),old_hashes)
+          assert hashes(root)=={'index.html': 'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550', 'core.html': '6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a', 'coi-serviceworker.js': 'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424', 'version-v118-test.json': '9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8'}
+          assert H((root/"recognition-rules-v1184-r16.json").read_bytes())=="5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7"
+          assert H((a/"recognition-rules-v1184-r16.json").read_bytes())=="5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7"
+          assert H(encoded)=="2f87f6d78f5dfac483993efead3e4166bfa1817ebdf5a739e895e2aa26db1628"
+          old=json.loads((a/names[3]).read_bytes());original=old["mainJs"]
+          assert old["version"]=="1.23.0-test.4" and original=="index-v1230-stage5-test4-r1.js"
+          runtime=gzip.decompress(encoded)
+          assert H(runtime)==old["runtimeSha256"]=="0e2efc12ee136702b2309f4dcd0a40a0568959c58b1354da2688071755b9b15f"
+          assert old["rulesSha256"]=="5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7"
+          filename="index-v1230-stage53-gzip-test5-r1.js"
+          sri="sha256-"+base64.b64encode(bytes.fromhex(old["runtimeSha256"])).decode()
+          manifest=dict(old,version="1.23.0-test.5",mainJs=filename,runtimeFiles=[filename],releaseRevision="v1230-stage53-gzip-test5-r1",shellRevision="v1230-stage53-gzip-test5-shell-r1",transportEncoding="gzip",transportSha256=H(encoded),transportBytes=len(encoded),fallbackMainJs=original)
+          old_label="v1.23.0-test.4 补拍编号与型号确认"
+          new_label="v1.23.0-test.5 主程序压缩验证"
+          def exact(text,key,value,count=1):
+           assert text.count(key)==count,(key,text.count(key),count)
+           return text.replace(key,value)
+          def binding(script):
+           return json.loads(script.split("const current=",1)[1].split(";\n",1)[0])
+          idx=(a/names[0]).read_text()
+          assert binding(idx)==old
+          idx,subs=re.subn(r"^const current=\{[^\n]+\};$",lambda _: "const current="+json.dumps(manifest,ensure_ascii=False,separators=(",",":"))+";",idx,flags=re.M)
+          assert subs==1
+          idx=exact(exact(idx,old_label,new_label),old["shellRevision"],manifest["shellRevision"])
+          assert binding(idx)==manifest
+          core=(a/names[1]).read_text()
+          core=exact(exact(exact(core,old_label,new_label),old["shellRevision"],manifest["shellRevision"],4),original,filename,2)
+          core=exact(core,"  const FLAG='mingpai-photoquality-coi-reload';",
+           f"""  const MAIN_ORIGINAL='./runtime/{original}?v={manifest["shellRevision"]}';
+            const MAIN_ORIGINAL_DIRECT='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/{original}?v={manifest["shellRevision"]}';
+            const MAIN_INTEGRITY='{sri}'; // hash of decoded JS; both entries have identical app bytes
+            const FLAG='mingpai-photoquality-coi-reload';""")
+          core=exact(core,"""      const controlled=!!navigator.serviceWorker?.controller;
+                const sources=controlled
+                  ?[MAIN,MAIN_DIRECT,MAIN_DIRECT+'&retry=1',MAIN_DIRECT+'&retry=2']
+                  :[MAIN_DIRECT,MAIN_DIRECT+'&retry=1',MAIN_DIRECT+'&retry=2'];""",
+          f"""      const worker=navigator.serviceWorker?.controller;
+                const currentWorker=!!worker?.scriptURL?.includes('v={manifest["shellRevision"]}');
+                // An earlier worker could proxy a compressed object with old synthetic headers.
+                // Its prior uncompressed cache is still safe as a fallback.
+                const sources=currentWorker?[MAIN,MAIN_DIRECT,MAIN_ORIGINAL,MAIN_ORIGINAL_DIRECT]:
+                  worker?[MAIN_DIRECT,MAIN_ORIGINAL,MAIN_ORIGINAL_DIRECT]:[MAIN_DIRECT,MAIN_ORIGINAL_DIRECT];
+                sources.push(MAIN_ORIGINAL_DIRECT+'&retry=1',MAIN_ORIGINAL_DIRECT+'&retry=2');""")
+          core=exact(core,"        el.type='module';el.src=src;el.dataset.mingpaiMain='1';","        el.type='module';el.crossOrigin='anonymous';el.integrity=MAIN_INTEGRITY;el.src=src;el.dataset.mingpaiMain='1';")
+          # Canonical direct URL matches the Service Worker upstream HTTP cache key.
+          core=exact(core,f"https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/{filename}?v={manifest['shellRevision']}","https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/"+filename)
+          core=exact(core,"""    sessionStorage.removeItem(FLAG);
+              await loadMain();""",f"""    sessionStorage.removeItem(FLAG);
+              // A fresh worker can become ready just before clients.claim(). Prefer one verified
+              // cacheable fetch; browsers with no claim are never delayed more than 140 ms.
+              if(!navigator.serviceWorker.controller?.scriptURL?.includes('v={manifest["shellRevision"]}'))
+                await new Promise(resolve=>{{
+                  let timer;
+                  const done=()=>{{clearTimeout(timer);navigator.serviceWorker.removeEventListener('controllerchange',changed);resolve();}};
+                  const changed=()=>{{if(navigator.serviceWorker.controller?.scriptURL?.includes('v={manifest["shellRevision"]}'))done();}};
+                  timer=setTimeout(done,140);navigator.serviceWorker.addEventListener('controllerchange',changed);changed();
+                }});
+              await loadMain();""")
+
+          sw=(a/names[2]).read_text()
+          sw=exact(exact(sw,'APP_VERSION="1.23.0-test.4"','APP_VERSION="1.23.0-test.5"'),"mingpai-shell-"+old["releaseRevision"],"mingpai-shell-"+manifest["releaseRevision"])
+          sw=exact(sw,'const RUNTIME_CACHE="mingpai-runtime-long-v1";',
+           f'''const RUNTIME_CACHE="mingpai-runtime-long-v1";
+          const GZIP_RUNTIME_CACHE="mingpai-runtime-gzip-v1";
+          const GZIP_RUNTIME_FILE="{filename}";
+          const GZIP_INTEGRITY="{sri}";''')
+          sw=exact(sw,"  const target=new URL(rel,COS_RUNTIME),cache=await caches.open(RUNTIME_CACHE);",
+           "  const compressed=rel===GZIP_RUNTIME_FILE;\n  const target=new URL(rel,COS_RUNTIME),cache=await caches.open(compressed?GZIP_RUNTIME_CACHE:RUNTIME_CACHE);")
+          sw=exact(sw,'  const up=await fetch(target,{mode:"cors",credentials:"omit",cache:"no-store"});',
+           '''  const options={mode:"cors",credentials:"omit",cache:"no-store"};
+            if(compressed){options.integrity=GZIP_INTEGRITY;options.cache="force-cache";} // immutable URL; reuse a direct browser hit if available
+            const up=await fetch(target,options);''')
+          # Old clients may prefetch the new URL before activating the matching Service Worker.
+          # Accept only an exact byte-for-byte verified copy, then sanitize and move into the versioned cache.
+          sw=exact(sw,'const GZIP_INTEGRITY="'+sri+'";','const GZIP_INTEGRITY="'+sri+'";\nconst GZIP_DECODED_HEX="'+old["runtimeSha256"]+'";\nconst GZIP_DECODED_BYTES='+str(len(runtime))+';')
+          sw=exact(sw,'  if(hit)return isolate(hit);',"""  if(hit)return isolate(hit);
+            if(compressed){
+              try{
+                const other=await (await caches.open(RUNTIME_CACHE)).match(key,{ignoreSearch:true});
+                if(other?.ok){
+                  const bytes=await other.arrayBuffer();
+                  if(bytes.byteLength===GZIP_DECODED_BYTES){
+                    const digest=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
+                    if(digest===GZIP_DECODED_HEX){
+                      const h=new Headers(other.headers);ctype(rel,h);h.delete("Content-Disposition");h.delete("Content-Encoding");h.delete("Content-Length");
+                      h.set("Cross-Origin-Resource-Policy","same-origin");
+                      const clean=isolate(new Response(bytes,{status:other.status,statusText:other.statusText,headers:h}));
+                      const saving=cache.put(key,clean.clone()).catch(err=>console.debug("runtime gzip cache migrate",err));
+                      if(event?.waitUntil)event.waitUntil(saving);else await saving;
+                      return clean;
+                    }
+                  }
+                }
+              }catch(err){console.debug("runtime gzip prefetch verification",err);}
+            }""")
+          sw=exact(sw,'  const h=new Headers(up.headers);ctype(rel,h);h.delete("Content-Disposition");',
+           '''  const h=new Headers(up.headers);ctype(rel,h);h.delete("Content-Disposition");
+            // Fetch supplies decoded bytes. Never copy the encoded wire length/encoding onto this synthetic response.
+            if(compressed){h.delete("Content-Encoding");h.delete("Content-Length");}''')
+          for name,source in zip(names,[idx,core,sw,json.dumps(manifest,ensure_ascii=False,indent=2)+"\n"]):
+           if name!=names[3]:
+            scripts=[source] if name.endswith(".js") else re.findall(r"<script[^>]*>(.*?)</script>",source,re.I|re.S)
+            for script in scripts:
+             if script.strip():
+              with tempfile.NamedTemporaryFile(mode="w",suffix=".mjs",encoding="utf-8") as handle:
+                handle.write(script);handle.flush();subprocess.run(["node","--check",handle.name],check=True)
+           (b/name).write_bytes(source.encode())
+          final=tree()
+          assert initial.keys()==final.keys()
+          assert {k for k in initial if initial[k]!=final[k]}=={"test-photoquality/"+n for n in names}
+          assert hashes(root)=={'index.html': 'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550', 'core.html': '6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a', 'coi-serviceworker.js': 'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424', 'version-v118-test.json': '9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8'}
+          assert hashes(b)=={'index.html': '3b22bd8f4e2529456a01f0b5479d3097004d6a0466899b9857337e43e2279a1b', 'core.html': '2069c8e8e6d60f74ee33085ee01016e361da6070ae34b33fb4d6bd018296926d', 'coi-serviceworker.js': '99906e39dda8cc0d74101cfdee162cf7073ff2e144367b32b2f13b9586a9631d', 'version-v118-test.json': '541c29fdb340aa458a9390f89d83354d9b82494aef28f3e794a878f9b4301d21'}
+          print("PASS gzip bound to exactly four test output files, unchanged formal / quiz / r16 / ORT")
+          PY
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
