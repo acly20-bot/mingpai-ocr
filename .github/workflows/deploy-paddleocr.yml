@@ -1252,6 +1252,113 @@ jobs:
           PY
           node --check app/test-photoquality/coi-serviceworker.js
 
+      - name: Bind the scoped knowledge cache fix to the test entry only
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          cat > "$d/assets.json" <<'JSON'
+          [{"file":"index-v1230-stage55-kb-scope-test8-r1.js","encoding":"gzip","wireBytes":3570381,"wireSha256":"5913d279a4173081e9b8edf667822c2a91c7bcec27ca7f2285321e1c865fbb9b","decodedBytes":10938415,"decodedSha256":"75a415a05c62b4af3b62c7604e383ddc74995d6a8e3b683c87b4a5fe14c95c61"},{"file":"index-v1230-stage55-kb-scope-test8-r1-raw.js","encoding":"identity","wireBytes":10938415,"wireSha256":"75a415a05c62b4af3b62c7604e383ddc74995d6a8e3b683c87b4a5fe14c95c61","decodedBytes":10938415,"decodedSha256":"75a415a05c62b4af3b62c7604e383ddc74995d6a8e3b683c87b4a5fe14c95c61"}]
+          JSON
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/1.headers" -o "$d/1.bin" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1230-stage55-kb-scope-test8-r1.js' > "$d/1.url"
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/2.headers" -o "$d/2.bin" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1230-stage55-kb-scope-test8-r1-raw.js' > "$d/2.url"
+          python - "$d" <<'PY'
+          from pathlib import Path
+          import gzip,hashlib,json,re,sys,subprocess
+          folder=Path(sys.argv[1]);assets=json.loads((folder/'assets.json').read_text())
+          origin='https://acly20-bot.github.io'
+          base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          bodies=[]
+          for idx,obj in enumerate(assets,1):
+           assert (folder/f'{idx}.url').read_text().strip()==base+obj['file']
+           raw=(folder/f'{idx}.bin').read_bytes()
+           assert len(raw)==obj['wireBytes'] and sha(raw)==obj['wireSha256']
+           history=[p for p in re.split(r'\r?\n\r?\n',(folder/f'{idx}.headers').read_text()) if p.startswith('HTTP/')]
+           assert history and re.match(r'^HTTP/\S+ 200\b',history[-1])
+           h={}
+           for line in history[-1].splitlines()[1:]:
+            k,sep,v=line.partition(':')
+            if sep:h.setdefault(k.lower(),[]).append(v.strip())
+           val=lambda key,default='':h.get(key,[default])[-1]
+           assert val('content-type').split(';')[0].strip().lower() in ['application/javascript','text/javascript']
+           assert val('access-control-allow-origin') in [origin,'*']
+           cc={s.strip().lower() for s in val('cache-control').split(',')}
+           assert {'public','immutable','max-age=31536000'}<=cc
+           force=val('x-cos-force-download').lower()
+           disp=val('content-disposition').lower()
+           if force=='true':assert disp=='attachment'
+           else:assert force in ('','false') and disp.split(';')[0].strip() in ('','inline')
+           encoding=val('content-encoding').lower()
+           if obj['encoding']=='gzip':
+            assert encoding=='gzip'
+            data=gzip.decompress(raw)
+           else:
+            assert encoding in ('','identity')
+            data=raw
+           assert len(data)==obj['decodedBytes'] and sha(data)==obj['decodedSha256']
+           (folder/f'{idx}.decoded').write_bytes(data);bodies.append(data)
+          assert len(bodies)==2 and bodies[0]==bodies[1]
+          subprocess.run(('node','--input-type=module','--check'),input=bodies[0],check=True)
+          print('PASS exact gzip and same fixed decoded raw fallback, HTTPS/MIME/CORS/immutable/SHA/JS syntax')
+          PY
+          python - app/test-photoquality app/test-photoquality "$d/1.decoded" "$d/1.bin" <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          from base64 import b64encode
+          import json,re,sys,gzip
+          ORIGIN=Path(sys.argv[1]);DEST=Path(sys.argv[2]);MAIN_BYTES=Path(sys.argv[3]);GZIP_BYTES=Path(sys.argv[4])
+          H=lambda b:sha256(b).hexdigest()
+          NAMES=('index.html','core.html','coi-serviceworker.js','version-v118-test.json')
+          EXPECTED={'coi-serviceworker.js':'e44d2a10fc858c67f7f161c8d84b6b82f2dcf228de0de131305ce32f540dda24','core.html':'cd3e24fb17965e89de284c415296b054bcc4571895145b37476037d2f4af2907','index.html':'fbdbde9c58e93b2065c4144ae249aeec72459978891f4c7f13cff29fa277b97e','version-v118-test.json':'6ed902f79be3df596623a2dd6f65fee50b2e9a416db255ad0883438812f7b93e'}
+          root=ORIGIN.parent
+          assert ORIGIN.resolve()==DEST.resolve() and root.name=='app' and ORIGIN.name=='test-photoquality'
+          tree=lambda:{p.relative_to(root).as_posix():H(p.read_bytes()) for p in root.rglob('*') if p.is_file()}
+          before=tree()
+          pin={'index.html': 'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550', 'core.html': '6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a', 'coi-serviceworker.js': 'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424', 'version-v118-test.json': '9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8', 'recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'test-photoquality/recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'quiz/index.html': 'e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f'}
+          assert all(before.get(k)==v for k,v in pin.items()), 'unrelated output changed'
+          base={p:(ORIGIN/p).read_bytes() for p in NAMES}
+          assert {k:H(v) for k,v in base.items()}==EXPECTED
+          original=json.loads(base[NAMES[-1]])
+          main=MAIN_BYTES.read_bytes();wire=GZIP_BYTES.read_bytes()
+          assert gzip.decompress(wire)==main
+          enc='sha256-'+b64encode(sha256(main).digest()).decode()
+          newrel='v1230-stage55-kb-scope-test8-r1';newrev='v1230-stage55-kb-scope-test8-shell-r1'
+          newfile='index-v1230-stage55-kb-scope-test8-r1.js';fallback='index-v1230-stage55-kb-scope-test8-r1-raw.js'
+          old_enc='sha256-'+b64encode(bytes.fromhex(original['runtimeSha256'])).decode()
+          version={**original,'version':'1.23.0-test.8','publishedAt':'2026-12-16','mainJs':newfile,'runtimeFiles':[newfile],'releaseRevision':newrel,'shellRevision':newrev,'runtimeSha256':H(main),'transportSha256':H(wire),'transportBytes':len(wire),'fallbackMainJs':fallback}
+          repl={original['shellRevision']:newrev,original['releaseRevision']:newrel,'1.23.0-test.7':'1.23.0-test.8',original['mainJs']:newfile,original['fallbackMainJs']:fallback,old_enc:enc,original['runtimeSha256']:H(main),'10933216':str(len(main))}
+          out={}
+          for n in NAMES[:3]:
+           t=base[n].decode()
+           for a,b in repl.items():t=t.replace(a,b)
+           out[n]=t
+          comp=lambda d:json.dumps(d,ensure_ascii=False,separators=(',',':'))
+          out['index.html'],nn=re.subn(r'^const current=\{[^\n]+\};$',lambda _:f'const current={comp(version)};',out['index.html'],flags=re.M)
+          assert nn==1
+          core=out['core.html'].encode()
+          origcore=base['core.html']
+          def replace_once(t,a,b):
+           assert t.count(a)==1,(a,t.count(a));return t.replace(a,b)
+          sw=out['coi-serviceworker.js']
+          sw=replace_once(sw,f'const BOUND_CORE_BYTES={len(origcore)};',f'const BOUND_CORE_BYTES={len(core)};')
+          sw=replace_once(sw,f'const BOUND_CORE_SHA="{H(origcore)}";',f'const BOUND_CORE_SHA="{H(core)}";')
+          out['coi-serviceworker.js']=sw
+          out[NAMES[-1]]=json.dumps(version,ensure_ascii=False,indent=2)+'\n'
+          assert out['coi-serviceworker.js'].count(original['ortTransport'][0]['cosFile'])==1 and out['coi-serviceworker.js'].count(original['ortTransport'][1]['cosFile'])==1
+          DEST.mkdir(parents=True,exist_ok=True)
+          for n,t in out.items():(DEST/n).write_bytes(t.encode())
+          print(json.dumps({n:H(t.encode()) for n,t in out.items()},sort_keys=True))
+
+          after=tree()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in NAMES}
+          assert {k:after['test-photoquality/'+k] for k in NAMES}=={'coi-serviceworker.js': '851792320f11ebd1200ccfe3637647aae2c90fdfddfa7fa078b1ad955dd1f9da', 'core.html': 'ec3b912087fe8a3a8e6f60462f6aa57528cae145b358c36f04494fa309aa3931', 'index.html': 'a952032bbde60fca73a39f279a36c37fd44324299fd8278a06a4cfccaecb9b06', 'version-v118-test.json': '689c2e0f7118f732b8518be60f71684fe6bd28a11c0b48f7e9359791cca9f2a2'}
+          assert all(after[k]==v for k,v in pin.items())
+          print('PASS exactly four test outputs; formal, quiz, both r16, known ORT and its fallbacks held fixed')
+          PY
+          node --check app/test-photoquality/coi-serviceworker.js
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
