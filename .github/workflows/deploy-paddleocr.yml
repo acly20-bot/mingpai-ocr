@@ -1146,6 +1146,112 @@ jobs:
           print("PASS test.6 only four test outputs changed; unchanged formal / quiz / r16 / main gzip")
           PY
 
+      - name: Bind the verified warm core cache to the test entry only
+        run: |
+          set -euo pipefail
+          python - app/test-photoquality app/test-photoquality <<'PY'
+          #!/usr/bin/env python3
+          import hashlib,json,re,sys
+          from pathlib import Path
+          old=Path(sys.argv[1]);out=Path(sys.argv[2])
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          NAMES=("index.html","core.html","coi-serviceworker.js","version-v118-test.json")
+          EXPECTED={
+           "index.html":"b6cb3b99338a20235eafda38da8cf060e92def3d8182fbf7d3b2e9e11748f598",
+           "core.html":"dcf2505c6d2bfdb5204a570048ceac7698558d706909a0fcd6f6266e1c70a9cc",
+           "coi-serviceworker.js":"954bb5f769e9ee97a9572d98c386ae96fb427dcb4a33c9a62dac526b8c80be47",
+           "version-v118-test.json":"b10bc0038823e9d265941ec70b003c109d4e0c28819af1b110fb9bee35ca4920"}
+          app=old.parent
+          assert old.resolve()==out.resolve()
+          assert app.name=='app' and old.name=='test-photoquality'
+          tree=lambda:{f.relative_to(app).as_posix():H(f.read_bytes()) for f in app.rglob('*') if f.is_file()}
+          before=tree()
+          pin={
+           'index.html':'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550',
+           'core.html':'6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a',
+           'coi-serviceworker.js':'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424',
+           'version-v118-test.json':'9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8',
+           'recognition-rules-v1184-r16.json':'5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7',
+           'test-photoquality/recognition-rules-v1184-r16.json':'5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7',
+           'quiz/index.html':'e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f'}
+          assert all(before.get(f)==v for f,v in pin.items()),'unrelated entry drift'
+          base={n:(old/n).read_bytes() for n in NAMES}
+          assert {n:H(b) for n,b in base.items()}==EXPECTED
+          replace={
+           "v1230-stage53-ort-gzip-test6-shell-r1":"v1230-stage54-bound-core-test7-shell-r1",
+           "v1230-stage53-ort-gzip-test6-r1":"v1230-stage54-bound-core-test7-r1",
+           "1.23.0-test.6":"1.23.0-test.7"}
+          candidate={}
+          for n in NAMES:
+           text=base[n].decode()
+           for a,b in replace.items(): text=text.replace(a,b)
+           candidate[n]=text
+          core=candidate['core.html'].encode()
+          assert 'rev=v1230-stage54-bound-core-test7-shell-r1' in candidate['index.html']
+          sl=candidate['coi-serviceworker.js']
+          cache_code=r"""
+          // Reuse only a byte-for-byte match for the iframe URL tied to this release.
+          // Outer navigation, update checks, and navigations for other revisions stay network-first.
+          const BOUND_CORE_REV="v1230-stage54-bound-core-test7-shell-r1";
+          const BOUND_CORE_BYTES=__CORE_SIZE__;
+          const BOUND_CORE_SHA="__CORE_SHA__";
+          const BOUND_CORE_URL=new URL("./core.html",scopeUrl).href;
+          const BOUND_CORE_QUERY="?field=v12&rev="+BOUND_CORE_REV;
+          async function verifiedBoundCore(response){
+            if(!response?.ok||(response.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase()!=="text/html")return null;
+            const bytes=await response.arrayBuffer();
+            if(bytes.byteLength!==BOUND_CORE_BYTES)return null;
+            const hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
+            if(hash!==BOUND_CORE_SHA)return null;
+            const h=new Headers(response.headers);
+            h.delete("Content-Encoding");h.delete("Content-Length");
+            return isolate(new Response(bytes,{status:response.status,statusText:response.statusText,headers:h}));
+          }
+          async function serveBoundCore(req,event){
+            let cache=null;
+            try{
+              cache=await caches.open(SHELL_CACHE);
+              const hit=await verifiedBoundCore(await cache.match(BOUND_CORE_URL));
+              if(hit)return hit;
+            }catch(err){console.debug("versioned core cache read",err);}
+            try{
+              const fresh=await verifiedBoundCore(await fetch(req,{cache:"no-store"}));
+              if(fresh){
+                if(cache)event.waitUntil(cache.put(BOUND_CORE_URL,fresh.clone()).catch(err=>console.debug("versioned core cache save",err)));
+                return fresh;
+              }
+            }catch(err){console.debug("versioned core network read",err);}
+            // Never mix mismatched bytes into this pinned revision, even during propagation.
+            return isolate(new Response("该版本的网页资源暂未就绪。请联网后从入口重新打开。",{status:502,headers:{"Content-Type":"text/plain; charset=utf-8"}}));
+          }
+          """.replace('__CORE_SIZE__',str(len(core))).replace('__CORE_SHA__',H(core))
+          pos="self.addEventListener(\"install\","
+          assert sl.count(pos)==1
+          sl=sl.replace(pos,cache_code+"\n"+pos)
+          pos='''    if(req.mode==="navigate"||url.pathname.endsWith(".html")||url.pathname===scopeUrl.pathname){'''
+          assert sl.count(pos)==1
+          sl=sl.replace(pos,'''    if(req.mode==="navigate"&&url.pathname===new URL(BOUND_CORE_URL).pathname&&url.search===BOUND_CORE_QUERY&&globalThis.crypto?.subtle){
+                e.respondWith(serveBoundCore(req,e));return;
+              }
+          '''+pos)
+          candidate['coi-serviceworker.js']=sl
+          delta={n:candidate[n].encode() for n in NAMES}
+          b0=json.loads(base[NAMES[-1]]);b1=json.loads(delta[NAMES[-1]])
+          assert {k for k in b0 if b0[k]!=b1[k]}=={'version','releaseRevision','shellRevision'}
+          assert "'"+b0['mainJs']+"'" not in candidate['coi-serviceworker.js'] or candidate['coi-serviceworker.js'].count(b0['mainJs'])==base['coi-serviceworker.js'].count(b0['mainJs'].encode())
+          out.mkdir(parents=True,exist_ok=True)
+          for n,b in delta.items():(out/n).write_bytes(b)
+          print(json.dumps({n:H(b) for n,b in delta.items()},sort_keys=True))
+
+          after=tree()
+          assert after.keys()==before.keys()
+          assert {k for k in before if before[k]!=after[k]}=={'test-photoquality/'+n for n in NAMES}
+          assert {n:after['test-photoquality/'+n] for n in NAMES}=={'coi-serviceworker.js': 'e44d2a10fc858c67f7f161c8d84b6b82f2dcf228de0de131305ce32f540dda24', 'core.html': 'cd3e24fb17965e89de284c415296b054bcc4571895145b37476037d2f4af2907', 'index.html': 'fbdbde9c58e93b2065c4144ae249aeec72459978891f4c7f13cff29fa277b97e', 'version-v118-test.json': '6ed902f79be3df596623a2dd6f65fee50b2e9a416db255ad0883438812f7b93e'}
+          assert all(after.get(f)==v for f,v in pin.items())
+          print("PASS exactly four test entry files; core hash bound; formal, quiz, r16 and OCR assets unchanged")
+          PY
+          node --check app/test-photoquality/coi-serviceworker.js
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
