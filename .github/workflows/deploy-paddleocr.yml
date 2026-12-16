@@ -1359,6 +1359,83 @@ jobs:
           PY
           node --check app/test-photoquality/coi-serviceworker.js
 
+      - name: Promote the phone-verified test.8 build to v1.23.0 formal only
+        run: |
+          set -euo pipefail
+          python - app/test-photoquality app app <<'PY'
+          import sys,hashlib,json,re
+          from pathlib import Path
+          src=Path(sys.argv[1]);reference=Path(sys.argv[2]);dest=Path(sys.argv[3])
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          NAMES=('index.html','core.html','coi-serviceworker.js','version-v118-test.json')
+          TEST={'coi-serviceworker.js':'851792320f11ebd1200ccfe3637647aae2c90fdfddfa7fa078b1ad955dd1f9da','core.html':'ec3b912087fe8a3a8e6f60462f6aa57528cae145b358c36f04494fa309aa3931','index.html':'a952032bbde60fca73a39f279a36c37fd44324299fd8278a06a4cfccaecb9b06','version-v118-test.json':'689c2e0f7118f732b8518be60f71684fe6bd28a11c0b48f7e9359791cca9f2a2'}
+          OLD={'index.html':'db5043632f383f98d501274bca4b7cec925b7dd8d15f603029d670009d887550','core.html':'6eb2dd5c57930ede3952a9d6a7441e46cee6629985a42a909787580c225b862a','coi-serviceworker.js':'c1d5a211f292bc62e8dee5ac56de13b63c00df0451d0e283db8ba1e039bb8424','version-v118-test.json':'9e50e0387c0dd7fb2b0ec9bd5c6820f4b60357d866d033ef4ac92c8adfe364e8'}
+          assert reference.resolve()==dest.resolve() and dest.name=='app'
+          assert src.resolve()==(dest/'test-photoquality').resolve()
+          tree=lambda:{p.relative_to(dest).as_posix():H(p.read_bytes()) for p in dest.rglob('*') if p.is_file()}
+          before=tree()
+          pins={'recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'test-photoquality/recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'quiz/index.html': 'e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f'}
+          assert all(before.get(k)==v for k,v in pins.items()),'unrelated baseline was changed'
+          base={n:(src/n).read_bytes() for n in NAMES}
+          assert {n:H(b) for n,b in base.items()}==TEST
+          assert {n:H((reference/n).read_bytes()) for n in NAMES}==OLD
+          old=json.loads(base[NAMES[-1]])
+          assert old['version']=='1.23.0-test.8' and old['runtimeSha256']=='75a415a05c62b4af3b62c7604e383ddc74995d6a8e3b683c87b4a5fe14c95c61'
+          assert old['rulesSha256']=='5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7'
+          assert old['rulesVersion']=='v1.18.4-20261214-r16'
+          V='1.23.0';REL='v1230-stage55-kb-scope-formal-r1';SHELL='v1230-stage55-kb-scope-formal-shell-r1'
+          version={**old,'version':V,'releaseRevision':REL,'shellRevision':SHELL}
+          replace={old['shellRevision']:SHELL,'mingpai-shell-'+old['releaseRevision']:'mingpai-shell-'+REL,'1.23.0-test.8 ORT压缩验证':'1.23.0 正式版','1.23.0-test.8':V}
+          out={}
+          for n in NAMES[:3]:
+           t=base[n].decode()
+           for a,b in replace.items():t=t.replace(a,b)
+           out[n]=t
+          out['index.html'],nn=re.subn(r'^const current=\{[^\n]+\};$',lambda m:'const current='+json.dumps(version,ensure_ascii=False,separators=(',',':'))+';',out['index.html'],flags=re.M)
+          assert nn==1
+          def once(t,a,b):
+           assert t.count(a)==1,(a,t.count(a));return t.replace(a,b)
+          core=out['core.html'].encode()
+          sw=out['coi-serviceworker.js']
+          sw=once(sw,f'const BOUND_CORE_BYTES={len(base["core.html"])};',f'const BOUND_CORE_BYTES={len(core)};')
+          sw=once(sw,f'const BOUND_CORE_SHA="{H(base["core.html"])}";',f'const BOUND_CORE_SHA="{H(core)}";')
+          dest_init='const scopeUrl=new URL(self.registration.scope);'
+          sw=once(sw,dest_init,dest_init+'''
+          // The root scope also contains two independent applications. Never proxy
+          // their requests into the formal worker even before their own workers claim.
+          const siblingScopes=["test-photoquality","quiz"].map(part=>new URL("./"+part+"/",scopeUrl).pathname);''')
+          needle='  const req=e.request,url=new URL(req.url);'
+          sw=once(sw,needle,needle+'''
+            if(url.origin===scopeUrl.origin&&siblingScopes.some(prefix=>url.pathname===prefix.slice(0,-1)||url.pathname.startsWith(prefix)))return;''')
+          out['coi-serviceworker.js']=sw
+          out[NAMES[-1]]=json.dumps(version,ensure_ascii=False,indent=2)+'\n'
+          assert '<title>设备铭牌识别｜v1.23.0 正式版</title>' in out['index.html']
+          assert '<strong>版本：v1.23.0 正式版</strong>' in out['core.html']
+          assert 'const APP_VERSION="1.23.0";' in sw and 'mingpai-shell-v1230-stage55-kb-scope-formal-r1' in sw
+          assert f'const GZIP_RUNTIME_FILE="{old["mainJs"]}";' in sw
+          for k in ('mainJs','fallbackMainJs'):
+           filename=old[k]
+           assert out['core.html'].count(filename)==base['core.html'].decode().count(filename)==2
+           assert 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'+filename in out['core.html']
+           assert re.search(r'./runtime/'+re.escape(filename)+r'\?v='+SHELL,out['core.html'])
+          assert not re.search(r'index-v1230-stage55-kb-scope-formal-r1(?:-raw)?\.js',sw+out['core.html'])
+
+          assert all('test.8' not in t for n,t in out.items() if n not in ('version-v118-test.json',) )
+          assert {k for k in old if old[k]!=version[k]}=={'version','releaseRevision','shellRevision'}
+          dest.mkdir(parents=True,exist_ok=True)
+          for n,t in out.items():(dest/n).write_bytes(t.encode())
+          print(json.dumps({n:H(t.encode()) for n,t in out.items()},sort_keys=True))
+
+          after=tree()
+          assert before.keys()==after.keys()
+          assert {k for k in before if before[k]!=after[k]}==set(NAMES)
+          assert {n:after[n] for n in NAMES}=={'coi-serviceworker.js': 'bcdc101cfd63c35611d527516dfc0fb3eaaa38eded3b81767efa573cd554d3f1', 'core.html': '2751190d24bb81ac5e74e2d6028924cdab78fef550c5f5ae472820ad604eb838', 'index.html': 'f19a0ea730bdd2a4f81c4cb77cfebf152ce9d168a9f14bf4a5af73f21c9d559e', 'version-v118-test.json': 'f788e9d83061b9a6e7354cda8dce99bf20f06a27b0ecbf3967a082dff378516f'}
+          assert all(after[k]==v for k,v in pins.items())
+          assert all(after['test-photoquality/'+k]==v for k,v in TEST.items())
+          print('PASS exactly four formal files; test.8, quiz, both r16 and verified COS runtime fallback are unchanged.')
+          PY
+          node --check app/coi-serviceworker.js
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
