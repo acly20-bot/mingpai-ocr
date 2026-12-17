@@ -174,6 +174,216 @@ jobs:
             curl -fsSL --compressed --retry 2 --max-time 120 "$base/$file" -o "/tmp/$file"
             echo "$sha  /tmp/$file" | sha256sum -c -
           done < /tmp/ort-files
+      - name: Verify new camera resources and bind v1.23.1-test.1 test entry only
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          cat > "$d/camera-candidate.json" <<'CAMJSON'
+          {"candidate":{"decodedBytes":10941467,"decodedSha256":"06b027330f29b05e7c97dc5343b1c48c832b7fd2da57f7b688e7550e345b13bd","fallbackMainJs":"index-v1231-camera-capture-test1-r1-raw.js","mainJs":"index-v1231-camera-capture-test1-r1.js","releaseRevision":"v1231-camera-capture-test1-r1","shellRevision":"v1231-camera-capture-test1-shell-r1","sri":"sha256-BrAnMw8psF58l9xTQ7HEjIMrf9LaV/e2iOdVDjRbE70=","version":"1.23.1-test.1","wireBytes":3571324,"wireSha256":"4427ca05f110d821bf508702c90b5064f76afb947f96650513013805c90786b2"},"frozen_r16_sha256":"5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7","network":"none; candidate is not uploaded","source_sha256":{"coi-serviceworker.js":"851792320f11ebd1200ccfe3637647aae2c90fdfddfa7fa078b1ad955dd1f9da","core.html":"ec3b912087fe8a3a8e6f60462f6aa57528cae145b358c36f04494fa309aa3931","index.html":"a952032bbde60fca73a39f279a36c37fd44324299fd8278a06a4cfccaecb9b06","version-v118-test.json":"689c2e0f7118f732b8518be60f71684fe6bd28a11c0b48f7e9359791cca9f2a2"},"test_output_bytes":{"coi-serviceworker.js":11822,"core.html":64170,"index.html":130590,"version-v118-test.json":1639},"test_output_sha256":{"coi-serviceworker.js":"cc2ba0886d8cf5affd1c94a9fea1047116c31e9295a7bcd02809a7fbfce6566d","core.html":"e27bec241edba5f73cfaa08ca0cfab874d8e43406e66673231eea89043535760","index.html":"20c789da1a6b72ac46c5fe1a4c04bb7b7a460328ef4e3fcf26e35727839910e9","version-v118-test.json":"757f193f16497635d4e9d640b0b97fb06c3d6899675fac9d6b4416f9dab38a76"}}
+          CAMJSON
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/1.headers" -o "$d/1.bin" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1231-camera-capture-test1-r1.js' > "$d/1.url"
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/2.headers" -o "$d/2.bin" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1231-camera-capture-test1-r1-raw.js' > "$d/2.url"
+          cat > "$d/verify-camera-cos.py" <<'CAMVERIFY'
+          """Strict public COS GET transport gate. Do not use curl --compressed for the wire check."""
+          from pathlib import Path
+          import gzip, hashlib, json, re, sys, subprocess
+          root=Path(sys.argv[1]);m=json.loads((root/'camera-candidate.json').read_text())['candidate']
+          origin='https://acly20-bot.github.io'
+          host='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'
+          digest=lambda b:hashlib.sha256(b).hexdigest()
+          assets=[(m['mainJs'],'gzip',m['wireBytes'],m['wireSha256']),(m['fallbackMainJs'],'identity',m['decodedBytes'],m['decodedSha256'])]
+          got=[]
+          for i,(file,encoding,size,sha) in enumerate(assets,1):
+           assert (root/f'{i}.url').read_text().strip()==host+file, (file,'unexpected URL')
+           history=[v for v in re.split(r'\r?\n\r?\n',(root/f'{i}.headers').read_text()) if v.startswith('HTTP/')]
+           assert history and re.match(r'^HTTP/\S+ 200(?:\s|$)',history[-1]),(file,'not HTTP 200')
+           hs={}
+           for line in history[-1].splitlines()[1:]:
+            k,sep,v=line.partition(':')
+            if sep:hs.setdefault(k.lower().strip(),[]).append(v.strip())
+           def one(k,default=''):
+            v=hs.get(k,[]);assert len(v)<=1,(file,k,'ambiguous');return v[0] if v else default
+           assert one('content-type').split(';',1)[0].strip().lower() in {'application/javascript','text/javascript'},(file,'MIME')
+           assert one('access-control-allow-origin') in {origin,'*'},(file,'CORS')
+           assert one('content-encoding','identity').lower()==encoding,(file,'Content-Encoding',one('content-encoding'))
+           cache={v.strip().lower() for v in one('cache-control').split(',')}
+           maxage={v for v in cache if v.startswith('max-age=')}
+           assert {'public','immutable'}<=cache and maxage=={'max-age=31536000'} and not cache.intersection({'private','no-cache','no-store'}),(file,'immutable Cache-Control')
+           dispo=one('content-disposition').lower()
+           force=one('x-cos-force-download').lower()
+           assert (force=='true' and dispo=='attachment') or (force in {'','false'} and dispo.split(';',1)[0].strip() in {'','inline'}),(file,'unexpected Content-Disposition')
+           wire=(root/f'{i}.bin').read_bytes()
+           assert (len(wire),digest(wire))==(size,sha),(file,'wire bytes')
+           if encoding=='gzip':
+            with gzip.open(root/f'{i}.bin','rb') as stream:
+             decoded=stream.read(m['decodedBytes']+1)
+           else:decoded=wire
+           assert (len(decoded),digest(decoded))==(m['decodedBytes'],m['decodedSha256']),(file,'decoded bytes')
+           (root/f'{i}.decoded').write_bytes(decoded)
+           got.append(decoded)
+           print('PASS public transport MIME/CORS/encoding/cache/hash',file)
+          assert got[0]==got[1], 'raw fallback differs from gzip runtime'
+          subprocess.run(['node','--input-type=module','--check'],input=got[0],check=True)
+          print('PASS gzip decoded bytes exactly match independent identity fallback')
+          CAMVERIFY
+          cat > "$d/bind-camera.py" <<'CAMBIND'
+          #!/usr/bin/env python3
+          """Build exactly four frozen-v1.23.0-test.8 shell files for isolated replay."""
+          import argparse
+          import gzip
+          import json
+          import re
+          from base64 import b64encode
+          from datetime import date
+          from hashlib import sha256
+          from pathlib import Path
+
+          NAMES = ("index.html", "core.html", "coi-serviceworker.js", "version-v118-test.json")
+          PINNED = {
+              "index.html": "a952032bbde60fca73a39f279a36c37fd44324299fd8278a06a4cfccaecb9b06",
+              "core.html": "ec3b912087fe8a3a8e6f60462f6aa57528cae145b358c36f04494fa309aa3931",
+              "coi-serviceworker.js": "851792320f11ebd1200ccfe3637647aae2c90fdfddfa7fa078b1ad955dd1f9da",
+              "version-v118-test.json": "689c2e0f7118f732b8518be60f71684fe6bd28a11c0b48f7e9359791cca9f2a2",
+          }
+          RULE_NAME = "recognition-rules-v1184-r16.json"
+          RULE_SHA = "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7"
+          OLD_DECODED_SIZE = 10_938_415
+          LIMIT = 32 * 1024 * 1024
+
+          def hash_bytes(b):
+              return sha256(b).hexdigest()
+
+          def sri(digest):
+              return "sha256-" + b64encode(bytes.fromhex(digest)).decode("ascii")
+
+          def compact(item):
+              return json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+
+          def require(condition, text):
+              if not condition:
+                  raise ValueError(text)
+
+          def one(text, old, new):
+              require(text.count(old) == 1, f"expected exactly one {old!r}; observed {text.count(old)}")
+              return text.replace(old, new, 1)
+
+          def bind(a):
+              origin, dest = a.origin.resolve(), a.dest.resolve()
+              require(origin != dest and origin not in dest.parents and not dest.exists(), "destination must be a fresh isolated directory outside the source")
+              require(re.fullmatch(r"[1-9]\d*\.\d+\.\d+-test\.\d+(?:\.\d+)*", a.version), "test version required")
+              for v in (a.release_revision, a.shell_revision, a.main_js, a.fallback_js):
+                  require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}", v) and ".." not in v, f"unsafe immutable name {v!r}")
+              require(a.main_js.startswith("index-") and a.main_js.endswith(".js"), "invalid candidate JS")
+              require(a.fallback_js == a.main_js[:-3]+"-raw.js", "candidate raw fallback must be a separate companion name")
+              require(a.release_revision != a.shell_revision, "two revisions must be distinct")
+              date.fromisoformat(a.date)
+              src = {n:(origin/n).read_bytes() for n in NAMES}
+              require({n:hash_bytes(b) for n,b in src.items()} == PINNED, "frozen test.8 bytes do not match baseline")
+              require(hash_bytes((origin/RULE_NAME).read_bytes()) == RULE_SHA, "r16 bytes do not match baseline")
+              old = json.loads(src[NAMES[-1]])
+              require(old["rules"] == RULE_NAME and old["rulesSha256"] == RULE_SHA, "unexpected manifest rules")
+              require(len({old["mainJs"], old["fallbackMainJs"], a.main_js, a.fallback_js}) == 4, "cannot overwrite shared production runtime names")
+              require(len({old["releaseRevision"], old["shellRevision"], a.release_revision, a.shell_revision}) == 4, "immutable revisions must be new")
+              require(a.version != old["version"], "version must identify the test candidate")
+              require(a.raw.stat().st_size <= LIMIT and a.wire.stat().st_size <= LIMIT, "candidate exceeds isolated size limit")
+              main, wire = a.raw.read_bytes(), a.wire.read_bytes()
+              require(main and wire[:2] == b"\x1f\x8b", "candidate requires nonempty decoded JS and gzip wire bytes")
+              main.decode("utf-8")
+              with gzip.open(a.wire, "rb") as b:
+                  require(b.read(LIMIT + 1) == main, "gzip doesn't decode to exactly the supplied raw program")
+              sha = hash_bytes(main)
+              new = {**old, "version":a.version, "publishedAt":a.date,
+                  "mainJs":a.main_js, "runtimeFiles":[a.main_js],
+                  "releaseRevision":a.release_revision, "shellRevision":a.shell_revision,
+                  "runtimeSha256":sha, "transportSha256":hash_bytes(wire), "transportBytes":len(wire),
+                  "fallbackMainJs":a.fallback_js}
+              allowed = {"version","publishedAt","mainJs","runtimeFiles","releaseRevision","shellRevision",
+                         "runtimeSha256","transportSha256","transportBytes","fallbackMainJs"}
+              require(all(old[k] == new[k] for k in old if k not in allowed), "changed an immutable manifest setting")
+              repl = {
+                  old["shellRevision"]:a.shell_revision, old["releaseRevision"]:a.release_revision,
+                  old["version"]:a.version, old["mainJs"]:a.main_js, old["fallbackMainJs"]:a.fallback_js,
+                  sri(old["runtimeSha256"]):sri(sha), old["runtimeSha256"]:sha,
+              }
+              regex = re.compile("|".join(re.escape(k) for k in sorted(repl,key=len,reverse=True)))
+              out = {n:regex.sub(lambda m:repl[m.group()],src[n].decode("utf-8")) for n in NAMES[:3]}
+              out["index.html"], n = re.subn(r"^const current=\{[^\n]+\};$", lambda _:f"const current={compact(new)};", out["index.html"],flags=re.M)
+              require(n==1,"wrapper must contain exactly one version ledger")
+              core = out["core.html"].encode()
+              sw = out["coi-serviceworker.js"]
+              sw = one(sw, f"const GZIP_DECODED_BYTES={OLD_DECODED_SIZE};", f"const GZIP_DECODED_BYTES={len(main)};")
+              sw = one(sw, f"const BOUND_CORE_BYTES={len(src['core.html'])};", f"const BOUND_CORE_BYTES={len(core)};")
+              sw = one(sw, f'const BOUND_CORE_SHA="{PINNED["core.html"]}";', f'const BOUND_CORE_SHA="{hash_bytes(core)}";')
+              out["coi-serviceworker.js"] = sw
+              old_sw = src["coi-serviceworker.js"].decode()
+              for marker in ("const ORT_GZIP=", "const COS_RUNTIME=", "const shellFiles="):
+                  match = lambda s:next(x for x in s.splitlines() if x.startswith(marker))
+                  require(match(sw)==match(old_sw), f"changed protected SW data: {marker}")
+              for n in NAMES[:3]:
+                  for token in (old["releaseRevision"], old["shellRevision"], old["mainJs"], old["fallbackMainJs"], old["version"]):
+                      require(token not in out[n], f"stale immutable name or revision in {n}: {token}")
+              require(all(x in sw for x in (f'BOUND_CORE_REV="{a.shell_revision}"',f'GZIP_RUNTIME_FILE="{a.main_js}"',f'GZIP_INTEGRITY="{sri(sha)}"')), "bound SW metadata mismatch")
+              require(all(x in out["core.html"] for x in (a.main_js,a.fallback_js,a.shell_revision,sri(sha),RULE_NAME,RULE_SHA)), "inner core was not fully bound")
+              out[NAMES[-1]] = json.dumps(new,ensure_ascii=False,indent=2)+"\n"
+              payload = {n:t.encode() for n,t in out.items()}
+              require(set(payload) == set(NAMES), "output must be exactly four test files")
+              dest.mkdir(parents=True,exist_ok=False)
+              for n,b in payload.items():
+                  (dest/n).write_bytes(b)
+              return {"source_sha256":PINNED,"test_output_sha256":{n:hash_bytes(b) for n,b in payload.items()},
+                  "test_output_bytes":{n:len(b) for n,b in payload.items()},"frozen_r16_sha256":RULE_SHA,
+                  "candidate":{"version":a.version,"releaseRevision":a.release_revision,"shellRevision":a.shell_revision,
+                      "mainJs":a.main_js,"fallbackMainJs":a.fallback_js,"wireSha256":hash_bytes(wire),
+                      "wireBytes":len(wire),"decodedSha256":sha,"decodedBytes":len(main),"sri":sri(sha)},
+                  "network":"none; candidate is not uploaded"}
+
+          def main():
+              parser=argparse.ArgumentParser(description=__doc__)
+              for name in ("origin","dest","raw","wire"):
+                  parser.add_argument(name,type=Path)
+              parser.add_argument("--version",default="1.23.1-test.1")
+              parser.add_argument("--release-revision",default="v1231-camera-capture-test1-r1")
+              parser.add_argument("--shell-revision",default="v1231-camera-capture-test1-shell-r1")
+              parser.add_argument("--main-js",default="index-v1231-camera-capture-test1-r1.js")
+              parser.add_argument("--fallback-js",default="index-v1231-camera-capture-test1-r1-raw.js")
+              parser.add_argument("--date",default="2026-12-17")
+              a=parser.parse_args()
+              try:
+                  print(json.dumps(bind(a),ensure_ascii=False,indent=2,sort_keys=True))
+              except (ValueError,OSError,KeyError,StopIteration) as e:
+                  parser.error(str(e))
+
+          if __name__=="__main__":
+              main()
+          CAMBIND
+          cat > "$d/move-test-files.py" <<'CAMMOVE'
+          """Prove the verified overlay can change exactly four named test files and no others."""
+          from pathlib import Path
+          from hashlib import sha256
+          import json, shutil, sys
+          p,tmp=map(Path,sys.argv[1:]);meta=json.loads((tmp/'camera-candidate.json').read_text());changed=meta['test_output_sha256']
+          b=tmp/'bound-test'; must={'coi-serviceworker.js','core.html','index.html','version-v118-test.json'}
+          assert set(changed)==must=={x.name for x in b.iterdir() if x.is_file()}
+          H=lambda x:sha256(x.read_bytes()).hexdigest()
+          scan=lambda: {f.relative_to(p).as_posix():H(f) for f in p.rglob('*') if f.is_file()}
+          before=scan()
+          assert len(before)==626
+          assert all(before['test-photoquality/'+n]==expected for n,expected in meta['source_sha256'].items())
+          assert all(H(b/n)==changed[n] for n in must)
+          assert meta['frozen_r16_sha256']==before['recognition-rules-v1184-r16.json']==before['test-photoquality/recognition-rules-v1184-r16.json']
+          for n in must:shutil.copyfile(b/n,p/'test-photoquality'/n)
+          after=scan()
+          assert before.keys()==after.keys()
+          assert {n for n in before if before[n]!=after[n]}=={'test-photoquality/'+n for n in must}
+          assert {n:after['test-photoquality/'+n] for n in must}==changed
+          print('PASS 626 total, exact four changed test files, 622 unchanged including formal, both r16, ORT and quiz')
+          CAMMOVE
+          python "$d/verify-camera-cos.py" "$d"
+          python "$d/bind-camera.py" app/test-photoquality "$d/bound-test" "$d/2.decoded" "$d/1.bin"
+          python "$d/move-test-files.py" app "$d"
+          node --check app/test-photoquality/coi-serviceworker.js
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
