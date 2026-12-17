@@ -791,6 +791,93 @@ jobs:
           python "$d/move-test-files.py" app "$d"
           node --check app/test-photoquality/coi-serviceworker.js
 
+      - name: Bind verified v1.23.1-test.5 Edge to test entry only
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          mkdir "$d/bound-test"
+          cat > "$d/test5.b64" <<'MP5_BYTES'
+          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
+          KfLSNBMAAA==
+          MP5_BYTES
+          cat > "$d/camera-candidate.json" <<'MP5_HASHES'
+          {"candidate":{"decodedBytes":10950309,"decodedSha256":"1e60662bd8bfc2a667b04e53f0c336808b5bce95942dcc7eb5f63ea78d2bd3e0","fallbackMainJs":"index-v1231-dock-r17-test3-r1-raw.js","mainJs":"index-v1231-dock-r17-test3-r1.js","releaseRevision":"v1231-edge-first-test5-r1","shellRevision":"v1231-edge-first-test5-shell-r1","sri":"sha256-HmBmK9i/wqZnsE5T8MM2gItbzpWULcx+tfY+p40r0+A=","version":"1.23.1-test.5","wireBytes":3574302,"wireSha256":"364242edc5f9734f53307ce25e48cf576a6676248e6156ababe80b9bdae70171"},"frozen_r16_sha256":"5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7","network":"none; existing test.3 runtime retained; no COS upload","source_sha256":{"coi-serviceworker.js":"4e37f9092a85ae8ead3ce4e819e7c2f3a4cbc59e21325f2ab7a7f45907f3edb2","core.html":"0ddfb467edc08e4deebf08cdbfa0d8fa8ae1b9c464f2af68c578e4a2d43e9161","index.html":"19bc8e3bc220741ed9f7eb7cb0500bea2bc107c23e6d5fa914b96b51962f688f","version-v118-test.json":"81463b105944154b0c12219b5f6ebe2ca06465680e778665c090508227d24523"},"test_output_bytes":{"coi-serviceworker.js":11808,"core.html":64221,"index.html":130974,"version-v118-test.json":1613},"test_output_sha256":{"coi-serviceworker.js":"03dd2182a19039701e51fec49003c337a08aa1fa062d14e7de43bfed13ead1a3","core.html":"d27861327d8fc074fc4a73968292d9fbc1bf7b1e00d35520644ed565fa2bd3cd","index.html":"4cdde4d8b7aa5028353359aea043a7a0b4136e0dd3b2f0e5fcb6e82264936000","version-v118-test.json":"fb11c76c59446772e69ef630c14cfd44ebd149309e9013f11fc3e9c83c5eb2f7"}}
+          MP5_HASHES
+          python - "$d" <<'MP5_DECODE'
+          import base64,gzip,hashlib,json,sys
+          from pathlib import Path
+          d=Path(sys.argv[1])
+          m=json.loads((d/'camera-candidate.json').read_text())
+          blobs=json.loads(gzip.decompress(base64.b64decode((d/'test5.b64').read_bytes())))
+          assert set(blobs)==set(m['test_output_sha256'])=={'coi-serviceworker.js','core.html','index.html','version-v118-test.json'}
+          for n,blocks in blobs.items():
+              source=(Path('app/test-photoquality')/n).read_bytes()
+              assert hashlib.sha256(source).hexdigest()==m['source_sha256'][n]
+              lines=source.splitlines(keepends=True)
+              raw=b''.join(b''.join(lines[part[0]:part[1]]) if isinstance(part,list) else base64.b64decode(part,validate=True) for part in blocks)
+              assert (len(raw),hashlib.sha256(raw).hexdigest())==(m['test_output_bytes'][n],m['test_output_sha256'][n])
+              (d/'bound-test'/n).write_bytes(raw)
+          MP5_DECODE
+          cat > "$d/move-test-files.py" <<'MP5_MOVE'
+          """Prove the verified overlay can change exactly four named test files and no others."""
+          from pathlib import Path
+          from hashlib import sha256
+          import json, shutil, sys
+          p,tmp=map(Path,sys.argv[1:]);meta=json.loads((tmp/'camera-candidate.json').read_text());changed=meta['test_output_sha256']
+          b=tmp/'bound-test'; must={'coi-serviceworker.js','core.html','index.html','version-v118-test.json'}
+          assert set(changed)==must=={x.name for x in b.iterdir() if x.is_file()}
+          H=lambda x:sha256(x.read_bytes()).hexdigest()
+          scan=lambda: {f.relative_to(p).as_posix():H(f) for f in p.rglob('*') if f.is_file()}
+          before=scan()
+          assert len(before)==626
+          assert all(before['test-photoquality/'+n]==expected for n,expected in meta['source_sha256'].items())
+          assert all(H(b/n)==changed[n] for n in must)
+          assert meta['frozen_r16_sha256']==before['recognition-rules-v1184-r16.json']==before['test-photoquality/recognition-rules-v1184-r16.json']
+          for n in must:shutil.copyfile(b/n,p/'test-photoquality'/n)
+          after=scan()
+          assert before.keys()==after.keys()
+          assert {n for n in before if before[n]!=after[n]}=={'test-photoquality/'+n for n in must}
+          assert {n:after['test-photoquality/'+n] for n in must}==changed
+          print('PASS 626 total, exact four changed test files, 622 unchanged including formal, both r16, ORT and quiz')
+          MP5_MOVE
+          python "$d/move-test-files.py" app "$d"
+          node --check app/test-photoquality/coi-serviceworker.js
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
