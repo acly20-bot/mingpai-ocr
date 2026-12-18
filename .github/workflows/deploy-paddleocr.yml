@@ -1206,6 +1206,148 @@ jobs:
           print('PASS 626 files: candidate only changes four test assets; formal, both r16 and quiz intact')
           MP_NEXT8_APPLY
 
+      - name: Bind verified v1.23.2 formal root only
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          cat > "$d/manifest.json" <<'MP1232_META'
+          {"acceptedTest7Sha256":{"coi-serviceworker.js":"0bfe0f3087c0a3d4dda2d53a8a2b5eb880941d293a4b7659ef8e9cfbf0971c93","core.html":"101f3e5fedfcd73d4b259601a2fd845eaf861f0ee5bc5903e7968c3755daae07","index.html":"8531005bcc42974b4a90dc06a1028c86fa0416abfa90f90e38dd1e34b4c3c49e","version-v118-test.json":"a70135b4c9ff70d3f27e6ccb41ae89da53f53e0c1f789882274bfd40f96cd0b4"},"cos":{"gzip":{"bytes":3578867,"encoding":"gzip","file":"index-v1232-oma-main-formal-r1.js","sha256":"815f71d9c0492ab75dec393c42f8a8d7aab6fe5edf219f7df2da64c106e331c9"},"raw":{"bytes":10964074,"encoding":"","file":"index-v1232-oma-main-formal-r1-raw.js","sha256":"e9f645290b98dd038a2ecd63302e705beaccffef8a93771e08fd568a5aea612f","sri":"sha256-6fZFKQuY3QOKLs1jMC5wW+rM/++Kk3ceCP1WilrqYS8="}},"cosOrigin":"https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/","fileCount":626,"formalSha256":{"coi-serviceworker.js":"7462d393d3618ecb3ee62cefc53e411343918ab321d2e0d56ace81f8d0018961","core.html":"60bae497c1ed27e4de9627feb3138fb72a97a9c19fa6b61f592d23a31b940d67","index.html":"4c0895deb1d9400b97f4a45428bc6068a291245c22fd4cd3eff3fac3a09ae114","version-v118-test.json":"061a1ccf201edc462a80b781ab81bc401dccfc3e2fa931ad0ae27cf789bc4689"},"formalTreeDigest":"d9a1f49f915255ee1d9986f4640553f053a56e74d39d440c8e73d9cff9063f09","manifest":{"fallbackMainJs":"index-v1232-oma-main-formal-r1-raw.js","mainJs":"index-v1232-oma-main-formal-r1.js","ortTransport":[{"cosFile":"ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js","decodedBytes":410492,"decodedSha256":"c6c4e552d9837648dedac19c3bcbefda434e6658bf9b4bd9d4bdc610fc8e3915","mime":"application/javascript","runtimeFile":"ort.bundle.min-DkPMIImt.js","wireBytes":112016,"wireSha256":"df262e630e075cc1d25abd35ddffde6f556be9cbe4a01f4cbe1576cc9f9cf397"},{"cosFile":"ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm","decodedBytes":28312028,"decodedSha256":"3ad23231b5bd6d9dda55a7f84606315e0bf35b6750c28ee993c987c54cacab0f","mime":"application/wasm","runtimeFile":"ort-wasm-simd-threaded.jsep-MDYUKy93.wasm","wireBytes":6624630,"wireSha256":"9bf702a67a9afdd02571134dd51860177ef93e5320e723a13e64119cc536144b"}],"publishedAt":"2026-12-18","releaseRevision":"v1232-oma-main-formal-r1","rules":"recognition-rules-v1184-r16.json","rulesSha256":"5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7","rulesVersion":"v1.18.4-20261214-r16","runtimeFiles":["index-v1232-oma-main-formal-r1.js"],"runtimeSha256":"e9f645290b98dd038a2ecd63302e705beaccffef8a93771e08fd568a5aea612f","shellRevision":"v1232-oma-main-formal-shell-r1","transportBytes":3578867,"transportEncoding":"gzip","transportSha256":"815f71d9c0492ab75dec393c42f8a8d7aab6fe5edf219f7df2da64c106e331c9","version":"1.23.2"},"priorFormalSha256":{"coi-serviceworker.js":"da6066025202d4000fee15f36dc784b6c5325a5c9c2dcbefd1f0cb8fccfe5ca1","core.html":"aaceebed887cef446764d2aba95b7a35f4c41b528d68b66b440d239b861ae630","index.html":"0269d7c3d8b5d564fa998212611b1fbaa5ad89b1e798960a346a731a87b3d9e5","version-v118-test.json":"3bb5eeadfdda9d8f0cffdea919ddae08f7a01cab4f68a4464db7a3da3c7b6949"},"priorTreeDigest":"531d3c30656256060348bc3213ba2d5df3dc04137beb7cce077e428d03dd1e72","quizSha256":"e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f","requestOrigin":"https://acly20-bot.github.io","rulesSha256":"5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7"}
+          MP1232_META
+          cat > "$d/delta.gz.b64" <<'MP1232_BIN'
+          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
+          MP1232_BIN
+          cat > "$d/release_gate.py" <<'MP1232_GATE'
+          """Exact formal-only Pages asset gate, embedded after the accepted test.7 step."""
+          import base64
+          import gzip
+          import hashlib
+          import json
+          import sys
+          import urllib.request
+          from pathlib import Path
+
+          N=('index.html','core.html','coi-serviceworker.js','version-v118-test.json')
+          TEST='test-photoquality/'
+
+          def require(flag, reason):
+              if not flag:
+                  raise ValueError(reason)
+
+          def h(raw):
+              return hashlib.sha256(raw).hexdigest()
+
+          def scan(app):
+              return {f.relative_to(app).as_posix():h(f.read_bytes()) for f in app.rglob('*') if f.is_file()}
+
+          def tree_digest(files):
+              return h(json.dumps(files, sort_keys=True, ensure_ascii=False, separators=(',',':')).encode())
+
+          def real_fetch(url,origin,entry):
+              req=urllib.request.Request(url,headers={'Origin': origin,'Accept-Encoding':'gzip' if entry['encoding'] else 'identity',
+                                         'User-Agent':'mingpai-formal-release-check/1.0'})
+              with urllib.request.urlopen(req,timeout=45) as r:
+                  body=r.read(entry['bytes']+1)
+                  return r.status,r.geturl(),{k.lower():v for k,v in r.headers.items()},body
+
+          def validate_transport(meta,fetch):
+              cos=meta['cosOrigin'];origin=meta['requestOrigin'];parts={}
+              for k in ('gzip','raw'):
+                  entry=meta['cos'][k];url=cos+entry['file']
+                  status,final,heads,body=fetch(url,origin,entry)
+                  require(status==200 and final==url,'Unexpected COS response for '+entry['file'])
+                  require(heads.get('content-type','').split(';',1)[0].strip().lower()=='application/javascript','Bad JS MIME: '+entry['file'])
+                  require(heads.get('content-encoding','').strip().lower()==entry['encoding'],'Bad Content-Encoding: '+entry['file'])
+                  cache={x.strip().lower().replace(' ','') for x in heads.get('cache-control','').split(',')}
+                  require({'public','max-age=31536000','immutable'}.issubset(cache) and not {'no-store','no-cache','private'}.intersection(cache),
+                          'Missing immutable one-year Cache-Control: '+entry['file'])
+                  require(heads.get('access-control-allow-origin','').strip() in (origin,'*'),'CORS does not allow the GitHub Pages origin: '+entry['file'])
+                  require(len(body)==entry['bytes'] and h(body)==entry['sha256'],'Byte length or SHA mismatch: '+entry['file'])
+                  if 'content-length' in heads:
+                      require(heads['content-length']==str(len(body)),'Incorrect HTTP Content-Length: '+entry['file'])
+                  parts[k]=body
+              require(gzip.decompress(parts['gzip'])==parts['raw'],'Raw and decoded gzip are different')
+              print('PASS COS gzip/raw MIME, CORS, encoding, immutable cache, SHA-256, decoded equality')
+
+          def apply(app,meta,delta,fetch):
+              before=scan(app)
+              nr=set(N)
+              r16='recognition-rules-v1184-r16.json'
+              require(len(before)==meta['fileCount'] and tree_digest(before)==meta['priorTreeDigest'],
+                      'Prior Pages artifact tree drifted from Actions #472, refusing publish')
+              require(set(delta)==nr and all(before[n]==meta['priorFormalSha256'][n] and before[TEST+n]==meta['acceptedTest7Sha256'][n] for n in N),
+                      'Current formal or accepted test.7 fingerprints differ')
+              require(before[r16]==before[TEST+r16]==meta['rulesSha256'] and before['quiz/index.html']==meta['quizSha256'],
+                      'Rules or quiz protection failed')
+              new={}
+              for n in N:
+                  lines=(app/(TEST+n)).read_bytes().splitlines(keepends=True)
+                  raw=b''.join(b''.join(lines[v[0]:v[1]]) if isinstance(v,list) else base64.b64decode(v,validate=True) for v in delta[n])
+                  require(h(raw)==meta['formalSha256'][n],'Formal output integrity failed: '+n)
+                  new[n]=raw
+              require(json.loads(new[N[-1]])==meta['manifest'],'Embedded formal manifest mismatch')
+              assert_guard='url.pathname===prefix.slice(0,-1)||url.pathname.startsWith(prefix)'
+              require(assert_guard in new['coi-serviceworker.js'].decode() and '["test-photoquality","quiz"]' in new['coi-serviceworker.js'].decode(),
+                      'Formal worker sibling exclusions were lost')
+              validate_transport(meta,fetch)
+              for n in N:
+                  (app/n).write_bytes(new[n])
+              after=scan(app)
+              require(before.keys()==after.keys() and {x for x in after if after[x]!=before[x]}==nr,'Scope violation: nonformal change')
+              require({n:after[n] for n in N}==meta['formalSha256'] and tree_digest(after)==meta['formalTreeDigest'],'New 626-file tree fingerprint mismatch')
+              print('PASS 626-file artifact, exactly four formal-root changes; test.7, both r16 and all quiz files unchanged')
+
+          def main():
+              d=Path(sys.argv[1]);meta=json.loads((d/'manifest.json').read_bytes())
+              delta=json.loads(gzip.decompress(base64.b64decode((d/'delta.gz.b64').read_bytes())))
+              apply(Path('app'),meta,delta,real_fetch)
+          if __name__=='__main__':
+              main()
+          MP1232_GATE
+          python -I "$d/release_gate.py" "$d"
+          node --check app/coi-serviceworker.js
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
