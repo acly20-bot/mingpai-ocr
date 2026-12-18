@@ -1008,6 +1008,90 @@ jobs:
           python "$d/apply-formal.py" "$d"
           node --check app/coi-serviceworker.js
 
+      - name: Bind v1.23.1-test.6 compact OCR progress to test entry only
+        run: |
+          set -euo pipefail
+          python - <<'MP_TEST6_PY'
+          import base64, gzip, hashlib, json, re, subprocess, tempfile
+          from pathlib import Path
+          app=Path('app')
+          test=app/'test-photoquality'
+          H=lambda b: hashlib.sha256(b).hexdigest()
+          names=('index.html', 'core.html', 'coi-serviceworker.js', 'version-v118-test.json')
+          scan=lambda: {p.relative_to(app).as_posix():H(p.read_bytes()) for p in app.rglob('*') if p.is_file()}
+          protected={'recognition-rules-v1184-r16.json':'5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7','test-photoquality/recognition-rules-v1184-r16.json':'5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7','quiz/index.html':'e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f',**{'index.html': '0269d7c3d8b5d564fa998212611b1fbaa5ad89b1e798960a346a731a87b3d9e5', 'core.html': 'aaceebed887cef446764d2aba95b7a35f4c41b528d68b66b440d239b861ae630', 'coi-serviceworker.js': 'da6066025202d4000fee15f36dc784b6c5325a5c9c2dcbefd1f0cb8fccfe5ca1', 'version-v118-test.json': '3bb5eeadfdda9d8f0cffdea919ddae08f7a01cab4f68a4464db7a3da3c7b6949'}}
+          before=scan()
+          assert all(before.get(n)==v for n,v in protected.items()), 'formal/r16/quiz baseline mismatch'
+          assert {n:before.get('test-photoquality/'+n) for n in names}=={'index.html': '4cdde4d8b7aa5028353359aea043a7a0b4136e0dd3b2f0e5fcb6e82264936000', 'core.html': 'd27861327d8fc074fc4a73968292d9fbc1bf7b1e00d35520644ed565fa2bd3cd', 'coi-serviceworker.js': '03dd2182a19039701e51fec49003c337a08aa1fa062d14e7de43bfed13ead1a3', 'version-v118-test.json': 'fb11c76c59446772e69ef630c14cfd44ebd149309e9013f11fc3e9c83c5eb2f7'}, 'test.5 baseline mismatch'
+          payload='''H4sIAAAAAAACA71Z2XLqSLb9l3q1q48GBFZH9IOZhGQNoBFlRT9o4KAZGRAg3bj/3ivFYJ+hO6rOjb4PhI1IZe5h7bXXlv7nt7SKN5e/Jcey+O3v
+          f/zBPAv/fP5tuTDrWLoUyyZtTo2XJ0+lvd9slMxIT0njye9PT2K18C9qJndqNjvGktvFkwEnG2VybMrpuxEsc2OTN431ZY/7M/t8iqWCCSXnabL9
+          xz9+e/5j+MzSk+SJfoxm7MkviwNxx23IxS1Z651RCqd4koSBVOREcpu1VYyIVHSRdEk2dp2GkpgF3bEMJXdgZK9bbfLaaovxwOCSIvDiXTzd3b4r
+          p82E7YJ1XYdlNPRLscV+rerh+vR4iku3JeXlFHf1LvDMnHiDkV/OswB2hLzbkOku06avnGG7mcHpJ5zbGqlektIfkVJs4uvehZHNzmrmnrHnIfCE
+          QvW+s4MfJ0Qyextg6yBabEcxlyDKzjHCbz7nDMNS5KNyfjZ4s9gsVseQJ0VUkkPIR0PiXQ7BeoyztFEkiXVYmUWUsgXsb+KFRu9tyJp5Q2TZ4TM3
+          RGh9TmwifrX1ebeN6LIpO5IrbFnpdcgNUiOVf0xgek6jhYvwFl0guflqvaLrWm0qc6o9a/EZ0DWhN6/DvO7kbJfC3Zyst8c4m7VaNzsSmpqWbTU7
+          uu471Y5RNmuCSkvVidLGnsAEHluYNOVrLTWKw1/aY23Bxsq93psqLfH0E+EEhLI4hSmL/S9F1LKcBlv1Cd3Dx31IXSof5EopAJkk4lyLrEkdcfQe
+          eShX/kXLtIuKvcI10sGvjtFCORFeKSJeu9ngUxuoDzQ2h3CuIPyIkyc2NA532xH3YyTNM0DjHJVihdh3sIcBrBk9Za/3Urus3h4WqaxDz7UDadbq
+          tt/nhdj+Wc/81i9XA78kmVbOOD2LU21qFrqtl5qkdVrnD7RpkuqekhE7Zw17BWjrmc65uOZzGucmepfkWqnkGuec+9z2cdM9slY+291o9rbRJ0yf
+          Z82WL7e43fKFeLL6zrdlVqexyhyscUvf0y5kujojR2fYzfld1OmSfPY9t/A9szCmSanb80LLVozhOZ3OaazWySzx3IzAL2OqXfRsxpBpUfpZRM9i
+          AH9gdnyKKnMelsirVDSkxZllPAzWr9+v+RyzTs9WrT5VCiJpLMlyXutMnI84TWPEB+faiCXns3pHEsSW1zOZMSTqi8P5npL4pTPQJFnwSzMh8Al+
+          XWjM4oWShJV+DnmFWVUF0+Mu07DPCnsjhyVJQumS+p6+t/96XRzhD6+WuIfWFc5wP50nZ3W4ab+rGYvGQ2zjiZDieg5SbUKvaFTH3DszVrE8lrnv
+          Byx2f/qedV8DZ3UNauFXnOr1Mf9cu3ywVoqPGMyw/vWi0xhxRUvcTxgpzVIDfoHjTpOcs965md/Ncy1zEedVp1OqLUlObIIcIf6lI/icUujS7Kx5
+          PkP/R154vdQzw/MFii7D7jGS9/VOuelhx+qiTVeCBjtwPQs5syDzz7ZouJvWjdOSaT7QuojTpwn2MRO/mwl+p6f0PIK861ONgc2cbicpyYpUl5Tc
+          8FYMMJEBq2dSagNiawJso7YcaU5orv31+AzOzPy1Sbn1FJRzzl/rWVQW53iiiOriQGuvAUcdiUNqxJ9yFzC8OsbcvAst8ILH5oj9DnyRUP9oDgni
+          bzsmcZ2jYNhac11LMaefIuaX97lh8vXBa4Sv66jnJIGH3Uf5nlNHEega+MjRetEpPm44cLgk0cAF1H/DU0q9e2192+d9u0gQyxy1gRoBRjrkeupc
+          jKlPa4onyCf4iHLBGXXWahzWcA5yMrsYHvjL1lCTiDnl69IsgGGaq8mG4hJcoGXbDhx1xt/Pv3/DBb63gn9yp3kyC7xx4BjIiBmrezOeZFv48cqh
+          JsEJY+RZY33KB/Y407KkAJfCPk0wwBu6bWao68TPxuW17yF/fS3Nz5Aitc/NGcqjKh+jpzDpV5cVjfOOChxu9DxkqZZC14/TcU2mTIrWooecgrS5
+          q4/WIG/x/4HYTBrxZhIvEO50nAA6iepd6rh0RLkaQ3kA7pa8vSuiZXam9Mgtt7uXwCOtT6GI35aWkkSL11SWsJcEeuGVbGnJjQr1EpVOEyzMYzgV
+          y8BDK5jSNimXsINbrv9kC4TCCqVz3wqpDfezYUev6/hnlmWZXtq9ntR2bBFvfpAlgQrADPW6pU5urPEpXpvAqlnIC3NHrHHn8wqcRK/JDltcB2eN
+          k7BcbUnV90v6ewF5tqXGwngee+L7ahuWL1uyTtAXZjSQvLrdbWUJTlQ6I0s/SsulZ56giY4EnKqWcRHPEAg4gD482ThF/jaJfypJlTYf3cQrPIR+
+          Zbmrgn3dXj/jj3bPxoi9vlNLMYXUaJHDHRRaTqzLyIfqCyVTCyAHjMoEtTsHXEO+IRmgTE1pzvh2zYAuCnWhsz7WEM8Zog2xuB/4MNvAU1iaj8f9
+          axPuFylC2rcIug9kVYVQC6CISp3Ed3VL/2eCNQ1vHH+1PrnE9S69PFx6OcnzPjOP7iNL7hG3dvJELY4jtTioi6oZ7k8nZQe4QU1IyCAUZ4As+RCs
+          NLMIRyHPxKmTjo+UmaPusI2lJIkn4zpqxw1d71tjBqyzf6DEGrx9b0OPosWcDdBl1XWvvIq4pSG/o6HoZIlWJUQ7ZT2gJfREjiLEB+pwRorzBSAD
+          objkajqeQomhI49raksI/1BOSJt72Fjnj/PRjWEvxPaYCaR5Iy/iJFj3Qn6LAaC9obfY4Py4VytjhFk5IWYZPfva9cdV7M1bMhkzYTs++msFvorY
+          z23x90xRDVtzxKzr0Yuz7+r9ev0sytY8/zdopQqGRQdPCEdp5RoPpS1evkqrhp4fX9fPQTs31ANuzJwBpGq/ckEr24pQ2FnsEV0A3UzpVI8FvcwP
+          PerTHt7orAKmhD4XOdRNtfQErHFKJZ03NLfYt8aQU4SpX17hjvULqj6EHHBHh5wLss2ICiecwtKplNRPbv59ua1naCWv4DvygOFKoLA+vk3yodJG
+          39vRr11a4kaARhLCyUUYNe/e09NLmdWx2gq94n5bKFSN0nzVyzaqjOrx/b7f8UdKFhhUfYVr449yc3YKd/cvOsjrfkirb2zPsjyD8uHZe/ncCeg+
+          SV+Xf3mT+pA112nYffm6uG0DeYCt+tQHnr9DWCAgL4XzwcC3e5xkabO3Ci5+anr/232NfXi7msdR8wYP84qyjwyHcXihNRFmFmIl7dIWQjUdNFEq
+          0HG1IDNqrtupk0GjVnKDI/qx9H59jQyHHFu8SQNxWQ6awFuJS5upoC8uxgyja98fheqTG9XXxaVRSzQqigTev+i2q2CerCjX0pmMrKPqzcprnJVT
+          bWz/GIrd28MtAW4NmM9uTeaFWo37MRf8V5BJcUs0PosPOrc8AbJIQTGYGAORrVIo0POw9fGDx5lrEfzHNTeuX7Y9yCk4G0hUBqD9OJfaJV37pFpS
+          ZJi0IGchp7MY/TCaM+LSW9WbGwKu9/zYgh4FlrF9fzC4n6ypKKLMKexgaLEvLSDr5+uuyLQ+kIdiEG9FIT76woClIR58dHQVE9z5xnuQFEWFDCfh
+          BLwHDo/BZ+gDCQ0V7eR3INP+EC5y2r1p2Dly5eQ25G88Ks2212laoZ0ffcGEunKaDzOEZ44bDv4JO6LdfvPpiRU7vPbhBzHoK6cw4Bdk2X28dk5/
+          4RHDlzjrdVGnWSz2ZDHS6hiPPsXuPiKt9R19MqOu5YvSXSE5RBsdjr41yHY7plJTEd/z41UQUC0UI3pHdBbhPerEXxFg18TdqWbGji1H+GqzimIy
+          hbFyzqLSDk6PucMSwXoAx+ThXA4A7qnx+u35hEYDYrGtv47+T4H4PhlrRrQsJ1bsfK6tGVNxcnfqTpkKYpSJFtpQbcUj5YlImteqJ2ZRymBu2PKG
+          PTvrtszRogG1JehOtJM2mFd2IY8Zdl1cfO6Cbrtq6HMXFTMQ4stE7f+frzTpI6Dw5eWTGvzh4dv8luyMSeR74rMXEK/eBusx47qKBgaB0foh9uig
+          s61+yaBPIvVFfOb4W2nUJE3oTZRu8r6/Lu5q+79iBKWyfgrih8+cIH7Lz41PaR6tIeTRUu7l4D7KgUKHoTMROlsLg6j0r6OF6Tr5+QtaB1J9YWn7
+          oeLnV8oG7YWmjRsyz9yQ/1bE33GbUbUHRYWBalujL476toy5PvAo4YutWuloMgQs5a5DXtmTtUwx+F+PLIirgWKrDZ65pxq8+CxwN+3xQqdCkAKm
+          Agw7llKGnMjImbBcsfJWUFNDqMvhUDZEwU8lYSSNBMIthqR9FdT3IaRUIQSWLrxPBqNRq0FW5YLvccLe2Ak7aymQoSr4T/xgMBkL/mYo+MOJMGo9
+          eg17HwXhfSZPX0/2k/G6tWcna0P/OieHfm828/ppoyRPm5f3zcatN154ajwrM7xmtwm2jZE2B8MTi431pdp4x9Lwond8z588JdsEbPaUVqnhkXcD
+          Eu8pUJpNuciePHlnlKQ2vOV7c/8/iPb4NM19v6eXzLAG2eb+e5lVjSXUjTXMN5v9/ilwD0ag7xtqo8cfmk2yx73Y53bdeimbdIH932DPKjOCY725
+          70H39kb0rH0TaOkGcwH8KZsgqp6sQfqUiidrPN9IehFOplVBqnIXLLOtLG+XC52ivCHdqEr9rKzeOoxSNadZg1ZrB5cbABo9nYLtwno7zMpMmFa1
+          us9Pw1FRy8yLyt/3GLyoHDp6NqDIFjjueTTgr80y/f2w2Z/SCCW5zzf7v2UH9M3H64GVO16tWTJ3Cl2xmYEo08fBmdYAlj1NqpmfGuf60cqsmavZ
+          c3G6cnTZtBn6SAR0PE4C6/Fo+0/CWr7IWU+fkKY88+mNxSoXXTs3v67QNUyXfnzxTz+h//R44pPZE5t1DRNmozvO14xC3JlrL22f0bKo/bfrWF1e
+          wUWSOYzhaYJuj3M/o0+1zdy3t5zGORd9+tpqnJkbkts/fdTt/GzYjmDYfkfoU/Iub4mEcEg+43dm6Xv0qaeekYn8IGqef+bYF5qs02Z/SHfV7yeW
+          ffn9uDkckaxddZM51/JO6Surx3uLyU/f4dDp9SfvcV5TLXttddpb8TEm8uFmAf98610pehXGy3lH3G9ebmz/0guSV6omf/qSZPsracR+fZiYZx5B
+          +t9/AYVGTVOzHAAA'''
+          plan=json.loads(gzip.decompress(base64.b64decode(payload)))
+          assert set(plan)==set(names)
+          rendered={}
+          for n, parts in plan.items():
+              lines=(test/n).read_bytes().splitlines(keepends=True)
+              rendered[n]=b''.join(b''.join(lines[x[0]:x[1]]) if isinstance(x,list) else base64.b64decode(x,validate=True) for x in parts)
+          assert {n:H(b) for n,b in rendered.items()}=={'index.html': 'ca52a26bc9f2472031ae28e038b3370e81e4be99e606fa05e4698e63cd607c61', 'core.html': 'f549c950db8f54da863e14023dd8ebdec590959963e5fc92db30f4c4fafde3cd', 'coi-serviceworker.js': '57f91f846343301c2d8608e4b053943ed95950141f80861f7bb81c762d084ca1', 'version-v118-test.json': '5c33d538d9d510f602d4c96e7b475ecc6926efb65e0cd887e73ced3d2f1017fa'},'candidate byte mismatch'
+          for n,b in rendered.items():
+              if n.endswith('.json'): continue
+              source=b.decode()
+              scripts=[source] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',source,re.I|re.S)
+              for x in scripts:
+                  if not x.strip(): continue
+                  with tempfile.NamedTemporaryFile(suffix='.js') as tmp:
+                      tmp.write(x.encode());tmp.flush();subprocess.run(['node','--check',tmp.name],check=True)
+          for n,b in rendered.items(): (test/n).write_bytes(b)
+          after=scan()
+          assert before.keys()==after.keys() and {n for n in before if before[n]!=after[n]}=={'test-photoquality/'+n for n in names}
+          assert all(after[n]==v for n,v in protected.items())
+          print('PASS test.6 visual shell only: 4 test files; formal, both r16 files and quiz unchanged')
+          MP_TEST6_PY
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
