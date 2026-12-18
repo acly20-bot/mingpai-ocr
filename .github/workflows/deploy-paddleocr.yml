@@ -1092,6 +1092,120 @@ jobs:
           print('PASS test.6 visual shell only: 4 test files; formal, both r16 files and quiz unchanged')
           MP_TEST6_PY
 
+      - name: Bind reviewed v1.23.1-test.7 eight OCR cases to test entry only
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          cat > "$d/meta.json" <<'MP_NEXT8_META'
+          {"gzip":{"file":"index-v1231-next8-test7-r1.js","bytes":3578497,"sha256":"f1dad417746b33b1b274cb1535cc680e5d3668a12e1f709cd12e08173836389f"},"raw":{"file":"index-v1231-next8-test7-r1-raw.js","bytes":10962913,"sha256":"ceda2bdafc67f45543ee1427add4520f8dcd94801eb736a95c0ff684cfff49d4","sri":"sha256-ztor2vxn9FVD7hQnrdRSD43NlIAetzapXA/2hM//SdQ="}}
+          MP_NEXT8_META
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/gzip.headers" -o "$d/gzip.body" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1231-next8-test7-r1.js' > "$d/gzip.url"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: identity' -D "$d/raw.headers" -o "$d/raw.body" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1231-next8-test7-r1-raw.js' > "$d/raw.url"
+          python - "$d" <<'MP_NEXT8_COS'
+          import gzip,hashlib,json,re,subprocess,sys
+          from pathlib import Path
+          base=Path(sys.argv[1]);meta=json.loads((base/'meta.json').read_bytes())
+          urlbase='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'
+          def get(tag):
+              m=meta[tag]
+              assert (base/(tag+'.url')).read_text().strip()==urlbase+m['file']
+              text=(base/(tag+'.headers')).read_text(errors='strict')
+              last=[b.splitlines() for b in re.split(r'\r?\n\r?\n',text) if b.startswith('HTTP/')][-1]
+              assert re.match(r'^HTTP/\S+ 200(?:\s|$)',last[0]),last[0]
+              heads={}
+              for line in last[1:]:
+                  if ':' in line:
+                      k,v=line.split(':',1);heads.setdefault(k.strip().lower(),[]).append(v.strip())
+              assert len(heads.get('content-type',[]))==1 and heads['content-type'][0].split(';')[0].strip().lower() in ('application/javascript','text/javascript')
+              enc=[v.lower() for v in heads.get('content-encoding',[])]
+              assert enc==['gzip'] if tag=='gzip' else enc in ([],['identity'])
+              assert heads.get('access-control-allow-origin') in [['*'],['https://acly20-bot.github.io']]
+              cd=[v.lower() for v in heads.get('content-disposition',[])]
+              assert len(cd)<=1
+              if cd and cd[0].startswith('attachment'):
+                  assert cd==['attachment'] and heads.get('x-cos-force-download')==['true']
+              cache=[v.strip().lower() for v in ','.join(heads.get('cache-control',[])).split(',')]
+              age=[int(x.split('=',1)[1]) for x in cache if re.fullmatch(r'max-age=\d+',x)]
+              assert len(age)==1 and age[0]>=86400 and 'public' in cache and 'immutable' in cache
+              assert not set(cache).intersection(('private','no-cache','no-store'))
+              body=(base/(tag+'.body')).read_bytes()
+              assert len(body)==m['bytes'] and hashlib.sha256(body).hexdigest()==m['sha256']
+              return body
+          z=get('gzip'); raw=get('raw')
+          assert gzip.decompress(z)==raw
+          subprocess.run(['node','--input-type=module','--check'],input=raw,check=True)
+          print('PASS exact immutable COS gzip and raw; wire and decoded SHA match')
+          MP_NEXT8_COS
+          python - <<'MP_NEXT8_APPLY'
+          from pathlib import Path
+          import base64,gzip,hashlib,json,re,subprocess
+          app=Path('app')
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          scan=lambda:{p.relative_to(app).as_posix():H(p.read_bytes()) for p in app.rglob('*') if p.is_file()}
+          protected={'recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'test-photoquality/recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'quiz/index.html': 'e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f', 'index.html': '0269d7c3d8b5d564fa998212611b1fbaa5ad89b1e798960a346a731a87b3d9e5', 'core.html': 'aaceebed887cef446764d2aba95b7a35f4c41b528d68b66b440d239b861ae630', 'coi-serviceworker.js': 'da6066025202d4000fee15f36dc784b6c5325a5c9c2dcbefd1f0cb8fccfe5ca1', 'version-v118-test.json': '3bb5eeadfdda9d8f0cffdea919ddae08f7a01cab4f68a4464db7a3da3c7b6949'}
+          expected={'test-photoquality/index.html': 'ca52a26bc9f2472031ae28e038b3370e81e4be99e606fa05e4698e63cd607c61', 'test-photoquality/core.html': 'f549c950db8f54da863e14023dd8ebdec590959963e5fc92db30f4c4fafde3cd', 'test-photoquality/coi-serviceworker.js': '57f91f846343301c2d8608e4b053943ed95950141f80861f7bb81c762d084ca1', 'test-photoquality/version-v118-test.json': '5c33d538d9d510f602d4c96e7b475ecc6926efb65e0cd887e73ced3d2f1017fa'}
+          output={'test-photoquality/index.html': '8531005bcc42974b4a90dc06a1028c86fa0416abfa90f90e38dd1e34b4c3c49e', 'test-photoquality/core.html': '101f3e5fedfcd73d4b259601a2fd845eaf861f0ee5bc5903e7968c3755daae07', 'test-photoquality/coi-serviceworker.js': '0bfe0f3087c0a3d4dda2d53a8a2b5eb880941d293a4b7659ef8e9cfbf0971c93', 'test-photoquality/version-v118-test.json': 'a70135b4c9ff70d3f27e6ccb41ae89da53f53e0c1f789882274bfd40f96cd0b4'}
+          before=scan()
+          assert len(before)==626 and all(before.get(n)==v for n,v in protected.items()),'guarded sibling or tree mismatch'
+          assert all(before.get(n)==v for n,v in expected.items()),'exact preimage mismatch'
+          payload='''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'''
+          plan=json.loads(gzip.decompress(base64.b64decode(payload)))
+          assert set(plan)==set(expected)==set(output)
+          written={}
+          for n,items in plan.items():
+              lines=(app/n).read_bytes().splitlines(keepends=True)
+              written[n]=b''.join(b''.join(lines[i[0]:i[1]]) if isinstance(i,list) else base64.b64decode(i,validate=True) for i in items)
+          assert {n:H(v) for n,v in written.items()}==output
+          for n,raw in written.items():
+              if n.endswith('.json'):continue
+              src=raw.decode()
+              parts=[src] if n.endswith('.js') else re.findall(r'<script[^>]*>(.*?)</script>',src,re.I|re.S)
+              for x in parts:
+                  if x.strip():subprocess.run(['node','--input-type=module','--check'],input=x.encode(),check=True)
+          for n,b in written.items():(app/n).write_bytes(b)
+          after=scan()
+          assert before.keys()==after.keys()
+          assert {n for n in before if before[n]!=after[n]}==set(expected)
+          assert all(after[n]==v for n,v in protected.items())
+          print('PASS 626 files: candidate only changes four test assets; formal, both r16 and quiz intact')
+          MP_NEXT8_APPLY
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
