@@ -191,6 +191,33 @@ jobs:
           print('PASS exactly the deployed formal/test and supported rollback runtime lanes')
           PY
 
+      - name: Apply v1.23.3 field test to test-photoquality only
+        run: |
+          set -euo pipefail
+          python -I - <<'PY'
+          from pathlib import Path
+          import hashlib,json,runpy
+          f=Path('frozen/baseline-v1232')
+          meta=json.loads((f/'manifest.json').read_bytes())
+          root=Path('app');t=root/'test-photoquality'
+          h=lambda x:hashlib.sha256(x).hexdigest()
+          assert json.loads((root/'version-v118-test.json').read_bytes())==meta['versions']['formal']
+          assert all(h((root/k).read_bytes())==v for k,v in meta['eightPins'].items()),'frozen entry mismatch'
+          plan={'version': '1.23.3-test.1', 'gzip': {'file': 'index-v1233-field-test1-r1.js', 'bytes': 3582362, 'sha256': 'c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba'}, 'raw': {'file': 'index-v1233-field-test1-r1-raw.js', 'bytes': 10974107, 'sha256': '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c'}}
+          runpy.run_path(str(f/'restore.py'))['verify_bundle'](plan,meta['cosPrefix'],meta['pagesOrigin'])
+          edits={'coi-serviceworker.js': [['1.23.1-test.7', '1.23.3-test.1', 1], ['v1231-next8-test7', 'v1233-field-test1', 3], ['ceda2bdafc67f45543ee1427add4520f8dcd94801eb736a95c0ff684cfff49d4', '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', 1], ['sha256-ztor2vxn9FVD7hQnrdRSD43NlIAetzapXA/2hM//SdQ=', 'sha256-gnW2trQAhl6nLUze6RUC4O8L3zmlIjcXa9ny6qGYqkw=', 1], ['10962913', '10974107', 1]], 'core.html': [['1.23.1-test.7', '1.23.3-test.1', 1], ['v1231-next8-test7', 'v1233-field-test1', 12], ['sha256-ztor2vxn9FVD7hQnrdRSD43NlIAetzapXA/2hM//SdQ=', 'sha256-gnW2trQAhl6nLUze6RUC4O8L3zmlIjcXa9ny6qGYqkw=', 1], ['顶部修复与8组识别', '现场识别与拍照方向测试', 1], ['<input id="cropRotateSlider"', '<div class="hint" role="status" id="mpR19CropDirection" hidden></div>\n      <input id="cropRotateSlider"', 1]], 'index.html': [['1.23.1-test.7', '1.23.3-test.1', 2], ['2026-12-18', '2026-12-22', 1], ['v1231-next8-test7', 'v1233-field-test1', 6], ['ceda2bdafc67f45543ee1427add4520f8dcd94801eb736a95c0ff684cfff49d4', '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', 1], ['f1dad417746b33b1b274cb1535cc680e5d3668a12e1f709cd12e08173836389f', 'c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba', 1], ['3578497', '3582362', 1], ['顶部修复与8组识别', '现场识别与拍照方向测试', 1]], 'version-v118-test.json': [['1.23.1-test.7', '1.23.3-test.1', 1], ['2026-12-18', '2026-12-22', 1], ['v1231-next8-test7', 'v1233-field-test1', 5], ['ceda2bdafc67f45543ee1427add4520f8dcd94801eb736a95c0ff684cfff49d4', '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', 1], ['f1dad417746b33b1b274cb1535cc680e5d3668a12e1f709cd12e08173836389f', 'c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba', 1], ['3578497', '3582362', 1]]}
+          pins={'coi-serviceworker.js': '6f5f45d48a945386375690456e9fb31ff140013d35e67c9514011b9a094c1e8f', 'core.html': '0d6f88408a573f89c268e9a46ceb2891379bed6f7701e28ccf2129d5a460f918', 'index.html': '8ff27067563eb20ed31ac3a1e24d395e2560d0811ac2b0e9f19a910a2441f22b', 'version-v118-test.json': '578ca1a96212b002ffafd4ce1009d926893cd4b874623f8c5cdaf03337ebbbb7'}
+          for k,rows in edits.items():
+           p=t/k;s=p.read_bytes().decode()
+           for a,b,n in rows:
+            assert s.count(a)==n,(k,a,n);s=s.replace(a,b)
+           data=s.encode();assert h(data)==pins[k];p.write_bytes(data)
+          assert all(h((root/k).read_bytes())==v for k,v in meta['eightPins'].items() if '/' not in k)
+          assert h((t/'recognition-rules-v1184-r16.json').read_bytes())==meta['r16Sha256']
+          assert h((root/'quiz/index.html').read_bytes())==meta['quizIndexSha256']
+          print('PASS test-only four files; formal, rules and quiz unchanged')
+          PY
+
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
