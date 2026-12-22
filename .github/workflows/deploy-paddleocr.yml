@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (v1.23.2 verified baseline)
+name: Deploy Mingpai OCR (v1.23.3 verified baseline)
 on:
   push:
     branches: [main]
@@ -18,16 +18,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Restore and verify all 626 files from the frozen v1.23.2 Git baseline
+      - name: Restore and verify all 626 files from the frozen v1.23.3 Git baseline
         run: |
           set -euo pipefail
-          ref=release-baseline/v1232-verified
+          ref=release-baseline/v1233-verified
           git fetch --no-tags --depth=1 origin "refs/heads/$ref:refs/remotes/origin/$ref"
           commit=$(git rev-parse "refs/remotes/origin/$ref")
-          test "$commit" = "1ba6e7b21c6f39ccf8fcaa5453e229f93db2d904"
+          test "$commit" = "de9a334ff6950c9126be49d06c4b32b164e6fd83"
           mkdir frozen
           git archive "$commit" | tar -xf - -C frozen
-          python -I frozen/baseline-v1232/restore.py --output app
+          python -I frozen/baseline-v1233/restore.py --output app --verify-live-runtimes
           node --check app/coi-serviceworker.js
           node --check app/test-photoquality/coi-serviceworker.js
           node --test tools/multiphoto/merge.test.mjs
@@ -106,58 +106,6 @@ jobs:
           assert len(assets)==2
           for i,item in enumerate(assets,1):one(i,item)
           PY
-      - name: Verify main gzip and raw fallback
-        run: |
-          set -euo pipefail
-          d="$(mktemp -d)"
-          trap 'rm -rf "$d"' EXIT
-          cat > "$d/assets.json" <<'JSON'
-          [{"file":"index-v1230-stage55-kb-scope-test8-r1.js","encoding":"gzip","wireBytes":3570381,"wireSha256":"5913d279a4173081e9b8edf667822c2a91c7bcec27ca7f2285321e1c865fbb9b","decodedBytes":10938415,"decodedSha256":"75a415a05c62b4af3b62c7604e383ddc74995d6a8e3b683c87b4a5fe14c95c61"},{"file":"index-v1230-stage55-kb-scope-test8-r1-raw.js","encoding":"identity","wireBytes":10938415,"wireSha256":"75a415a05c62b4af3b62c7604e383ddc74995d6a8e3b683c87b4a5fe14c95c61","decodedBytes":10938415,"decodedSha256":"75a415a05c62b4af3b62c7604e383ddc74995d6a8e3b683c87b4a5fe14c95c61"}]
-          JSON
-          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/1.headers" -o "$d/1.bin" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1230-stage55-kb-scope-test8-r1.js' > "$d/1.url"
-          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 -H 'Origin: https://acly20-bot.github.io' -H 'Accept-Encoding: gzip' -D "$d/2.headers" -o "$d/2.bin" -w '%{url_effective}' 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1230-stage55-kb-scope-test8-r1-raw.js' > "$d/2.url"
-          python - "$d" <<'PY'
-          from pathlib import Path
-          import gzip,hashlib,json,re,sys,subprocess
-          folder=Path(sys.argv[1]);assets=json.loads((folder/'assets.json').read_text())
-          origin='https://acly20-bot.github.io'
-          base='https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/'
-          sha=lambda b:hashlib.sha256(b).hexdigest()
-          bodies=[]
-          for idx,obj in enumerate(assets,1):
-           assert (folder/f'{idx}.url').read_text().strip()==base+obj['file']
-           raw=(folder/f'{idx}.bin').read_bytes()
-           assert len(raw)==obj['wireBytes'] and sha(raw)==obj['wireSha256']
-           history=[p for p in re.split(r'\r?\n\r?\n',(folder/f'{idx}.headers').read_text()) if p.startswith('HTTP/')]
-           assert history and re.match(r'^HTTP/\S+ 200\b',history[-1])
-           h={}
-           for line in history[-1].splitlines()[1:]:
-            k,sep,v=line.partition(':')
-            if sep:h.setdefault(k.lower(),[]).append(v.strip())
-           val=lambda key,default='':h.get(key,[default])[-1]
-           assert val('content-type').split(';')[0].strip().lower() in ['application/javascript','text/javascript']
-           assert val('access-control-allow-origin') in [origin,'*']
-           cc={s.strip().lower() for s in val('cache-control').split(',')}
-           assert {'public','immutable','max-age=31536000'}<=cc
-           force=val('x-cos-force-download').lower()
-           disp=val('content-disposition').lower()
-           if force=='true':assert disp=='attachment'
-           else:assert force in ('','false') and disp.split(';')[0].strip() in ('','inline')
-           encoding=val('content-encoding').lower()
-           if obj['encoding']=='gzip':
-            assert encoding=='gzip'
-            data=gzip.decompress(raw)
-           else:
-            assert encoding in ('','identity')
-            data=raw
-           assert len(data)==obj['decodedBytes'] and sha(data)==obj['decodedSha256']
-           (folder/f'{idx}.decoded').write_bytes(data);bodies.append(data)
-          assert len(bodies)==2 and bodies[0]==bodies[1]
-          subprocess.run(('node','--input-type=module','--check'),input=bodies[0],check=True)
-          print('PASS exact gzip and same fixed decoded raw fallback, HTTPS/MIME/CORS/immutable/SHA/JS syntax')
-          PY
-          cp "$d/1.decoded" "$d/main.mjs"
-          node --check "$d/main.mjs"
       - name: Check uncompressed ORT fallback bytes
         run: |
           set -euo pipefail
@@ -168,118 +116,6 @@ jobs:
             curl -fsSL --compressed --retry 2 --max-time 120 "$base/$file" -o "/tmp/$file"
             echo "$sha  /tmp/$file" | sha256sum -c -
           done < /tmp/ort-files
-      - name: Verify frozen formal, test.7 and retained v1.23.1 rollback COS runtimes
-        run: |
-          set -euo pipefail
-          python -I - <<'PY'
-          from pathlib import Path
-          import json,runpy
-          from concurrent.futures import ThreadPoolExecutor
-          f=Path('frozen/baseline-v1232')
-          meta=json.loads((f/'manifest.json').read_bytes())
-          root=json.loads(Path('app/version-v118-test.json').read_bytes())
-          test=json.loads(Path('app/test-photoquality/version-v118-test.json').read_bytes())
-          m=meta['versions']
-          assert root in (m['formal'],m['rollbackFormal']) and test==m['test']
-          desired={root['version'],test['version'],m['rollbackFormal']['version']}
-          check=runpy.run_path(str(f/'restore.py'))['verify_bundle']
-          plans=[x for x in meta['runtimePins'] if x['version'] in desired]
-          assert {x['version'] for x in plans}==desired
-          with ThreadPoolExecutor(max_workers=3) as pool:
-           tasks=[pool.submit(check,x,meta['cosPrefix'],meta['pagesOrigin']) for x in plans]
-           for t in tasks:t.result()
-          print('PASS exactly the deployed formal/test and supported rollback runtime lanes')
-          PY
-
-      - name: Apply v1.23.3 field test to test-photoquality only
-        run: |
-          set -euo pipefail
-          python -I - <<'PY'
-          from pathlib import Path
-          import hashlib,json,runpy
-          f=Path('frozen/baseline-v1232')
-          meta=json.loads((f/'manifest.json').read_bytes())
-          root=Path('app');t=root/'test-photoquality'
-          h=lambda x:hashlib.sha256(x).hexdigest()
-          assert json.loads((root/'version-v118-test.json').read_bytes())==meta['versions']['formal']
-          assert all(h((root/k).read_bytes())==v for k,v in meta['eightPins'].items()),'frozen entry mismatch'
-          plan={'version': '1.23.3-test.1', 'gzip': {'file': 'index-v1233-field-test1-r1.js', 'bytes': 3582362, 'sha256': 'c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba'}, 'raw': {'file': 'index-v1233-field-test1-r1-raw.js', 'bytes': 10974107, 'sha256': '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c'}}
-          runpy.run_path(str(f/'restore.py'))['verify_bundle'](plan,meta['cosPrefix'],meta['pagesOrigin'])
-          edits={'coi-serviceworker.js': [['1.23.1-test.7', '1.23.3-test.1', 1], ['v1231-next8-test7', 'v1233-field-test1', 3], ['ceda2bdafc67f45543ee1427add4520f8dcd94801eb736a95c0ff684cfff49d4', '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', 1], ['sha256-ztor2vxn9FVD7hQnrdRSD43NlIAetzapXA/2hM//SdQ=', 'sha256-gnW2trQAhl6nLUze6RUC4O8L3zmlIjcXa9ny6qGYqkw=', 1], ['10962913', '10974107', 1]], 'core.html': [['1.23.1-test.7', '1.23.3-test.1', 1], ['v1231-next8-test7', 'v1233-field-test1', 12], ['sha256-ztor2vxn9FVD7hQnrdRSD43NlIAetzapXA/2hM//SdQ=', 'sha256-gnW2trQAhl6nLUze6RUC4O8L3zmlIjcXa9ny6qGYqkw=', 1], ['顶部修复与8组识别', '现场识别与拍照方向测试', 1], ['<input id="cropRotateSlider"', '<div class="hint" role="status" id="mpR19CropDirection" hidden></div>\n      <input id="cropRotateSlider"', 1]], 'index.html': [['1.23.1-test.7', '1.23.3-test.1', 2], ['2026-12-18', '2026-12-22', 1], ['v1231-next8-test7', 'v1233-field-test1', 6], ['ceda2bdafc67f45543ee1427add4520f8dcd94801eb736a95c0ff684cfff49d4', '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', 1], ['f1dad417746b33b1b274cb1535cc680e5d3668a12e1f709cd12e08173836389f', 'c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba', 1], ['3578497', '3582362', 1], ['顶部修复与8组识别', '现场识别与拍照方向测试', 1]], 'version-v118-test.json': [['1.23.1-test.7', '1.23.3-test.1', 1], ['2026-12-18', '2026-12-22', 1], ['v1231-next8-test7', 'v1233-field-test1', 5], ['ceda2bdafc67f45543ee1427add4520f8dcd94801eb736a95c0ff684cfff49d4', '8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', 1], ['f1dad417746b33b1b274cb1535cc680e5d3668a12e1f709cd12e08173836389f', 'c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba', 1], ['3578497', '3582362', 1]]}
-          pins={'coi-serviceworker.js': '6f5f45d48a945386375690456e9fb31ff140013d35e67c9514011b9a094c1e8f', 'core.html': '0d6f88408a573f89c268e9a46ceb2891379bed6f7701e28ccf2129d5a460f918', 'index.html': '8ff27067563eb20ed31ac3a1e24d395e2560d0811ac2b0e9f19a910a2441f22b', 'version-v118-test.json': '578ca1a96212b002ffafd4ce1009d926893cd4b874623f8c5cdaf03337ebbbb7'}
-          for k,rows in edits.items():
-           p=t/k;s=p.read_bytes().decode()
-           for a,b,n in rows:
-            assert s.count(a)==n,(k,a,n);s=s.replace(a,b)
-           data=s.encode();assert h(data)==pins[k];p.write_bytes(data)
-          assert all(h((root/k).read_bytes())==v for k,v in meta['eightPins'].items() if '/' not in k)
-          assert h((t/'recognition-rules-v1184-r16.json').read_bytes())==meta['r16Sha256']
-          assert h((root/'quiz/index.html').read_bytes())==meta['quizIndexSha256']
-          print('PASS test-only four files; formal, rules and quiz unchanged')
-          PY
-
-      - name: Apply v1.23.3-test.2 page jump to test-photoquality only
-        run: |
-          set -euo pipefail
-          python -I - <<'PY'
-          from pathlib import Path
-          import hashlib,json,runpy
-          f=Path('frozen/baseline-v1232');root=Path('app');t=root/'test-photoquality'
-          meta=json.loads((f/'manifest.json').read_bytes());h=lambda x:hashlib.sha256(x).hexdigest()
-          oldpins={'coi-serviceworker.js': '6f5f45d48a945386375690456e9fb31ff140013d35e67c9514011b9a094c1e8f', 'core.html': '0d6f88408a573f89c268e9a46ceb2891379bed6f7701e28ccf2129d5a460f918', 'index.html': '8ff27067563eb20ed31ac3a1e24d395e2560d0811ac2b0e9f19a910a2441f22b', 'version-v118-test.json': '578ca1a96212b002ffafd4ce1009d926893cd4b874623f8c5cdaf03337ebbbb7'}
-          assert all(h((t/k).read_bytes())==v for k,v in oldpins.items()),'test.1 not the accepted pinned baseline'
-          formal={k:v for k,v in meta['eightPins'].items() if '/' not in k}
-          assert all(h((root/k).read_bytes())==v for k,v in formal.items()),'formal drift'
-          plan={'version': '1.23.3-test.2', 'gzip': {'file': 'index-v1233-pager-test2-r1.js', 'bytes': 3583851, 'sha256': '5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68'}, 'raw': {'file': 'index-v1233-pager-test2-r1-raw.js', 'bytes': 10978418, 'sha256': '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb'}}
-          runpy.run_path(str(f/'restore.py'))['verify_bundle'](plan,meta['cosPrefix'],meta['pagesOrigin'])
-          edits={'coi-serviceworker.js': [['1.23.3-test.1', '1.23.3-test.2', 1], ['v1233-field-test1', 'v1233-pager-test2', 3], ['8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb', 1], ['sha256-gnW2trQAhl6nLUze6RUC4O8L3zmlIjcXa9ny6qGYqkw=', 'sha256-AxvNW1ZKjaNkSCBAbj5mT3DK0JDm+nbmmMgzXrJTyfs=', 1], ['10974107', '10978418', 1]], 'core.html': [['1.23.3-test.1', '1.23.3-test.2', 1], ['v1233-field-test1', 'v1233-pager-test2', 12], ['sha256-gnW2trQAhl6nLUze6RUC4O8L3zmlIjcXa9ny6qGYqkw=', 'sha256-AxvNW1ZKjaNkSCBAbj5mT3DK0JDm+nbmmMgzXrJTyfs=', 1], ['现场识别与拍照方向测试', '上下页码跳转测试', 1], ['</head>', '<style id="mp1233-page-jump">\nhtml body #fieldRecords .pages .mp1233-page-number{display:inline-block;appearance:none;background:transparent!important;color:inherit;border:0!important;border-radius:3px!important;box-shadow:none!important;font:inherit!important;line-height:1.45!important;vertical-align:baseline;min-width:1.2em!important;min-height:0!important;width:auto!important;height:auto!important;margin:0!important;padding:1px 2px!important;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}\nhtml body #fieldRecords .pages .mp1233-page-input{display:inline-block;box-sizing:content-box!important;vertical-align:baseline;min-width:0!important;width:var(--mp-page-edit-width,3ch)!important;max-width:7ch!important;height:1.4em!important;min-height:0!important;padding:0 2px!important;margin:0!important;font:inherit!important;font-size:16px!important;line-height:1.4!important;text-align:center!important;color:inherit;outline:2px solid #087c69!important;border:0!important;border-radius:3px!important;background:#fff}\nhtml body #fieldRecords .pages .mp1233-page-error{display:block;font-size:.95em;color:#ad3030;line-height:1.3}\nhtml body #fieldRecords .pages .mp1233-page-number[hidden],html body #fieldRecords .pages .mp1233-page-input[hidden],html body #fieldRecords .pages .mp1233-page-error[hidden]{display:none!important}\n</style>\n\n</head>', 1]], 'index.html': [['1.23.3-test.1', '1.23.3-test.2', 2], ['v1233-field-test1', 'v1233-pager-test2', 6], ['8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb', 1], ['c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba', '5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68', 1], ['3582362', '3583851', 1], ['现场识别与拍照方向测试', '上下页码跳转测试', 1]], 'version-v118-test.json': [['1.23.3-test.1', '1.23.3-test.2', 1], ['v1233-field-test1', 'v1233-pager-test2', 5], ['8275b6b6b400865ea72d4cdee91502e0ef0bdf39a52237176bd9f2eaa198aa4c', '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb', 1], ['c99ad6dba78586a574d2ceea7ee222d06dcdd84f30129e6adfa4f79451991fba', '5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68', 1], ['3582362', '3583851', 1]]}
-          pins={'coi-serviceworker.js': 'd03ebe9d87535add831dd4185fb8c199d3326dbf750293c1ffdbe69a3c04a9de', 'core.html': '863e4e9de5e4e640c48ca7f7d14b206789553350bcb3da97610863a33f8b70e6', 'index.html': 'b1a0932f1a51f4848d0ea3e3b79acc30edfbfe27c73f23bcd5d9b8d4ec05b7d2', 'version-v118-test.json': 'f9e5599442e0c6fc98211a21b60d1e03cad15c515e64bf957e3b199f0e8802bb'}
-          for k,rows in edits.items():
-           p=t/k;s=p.read_bytes().decode()
-           for a,b,n in rows:
-            assert s.count(a)==n,(k,a,n);s=s.replace(a,b)
-           data=s.encode();assert h(data)==pins[k];p.write_bytes(data)
-          assert all(h((root/k).read_bytes())==v for k,v in formal.items())
-          assert h((t/'recognition-rules-v1184-r16.json').read_bytes())==meta['r16Sha256']
-          assert h((root/'quiz/index.html').read_bytes())==meta['quizIndexSha256']
-          print('PASS test.2 only, 4 shell files, formal/rules/quiz unchanged')
-          PY
-
-      - name: Promote accepted v1.23.3 to formal root only
-        run: |
-          set -euo pipefail
-          python -I - <<'PY'
-          from pathlib import Path
-          import hashlib,json,runpy
-          f=Path('frozen/baseline-v1232');a=Path('app');h=lambda b:hashlib.sha256(b).hexdigest()
-          legacy=runpy.run_path(str(f/'restore.py'));scan=legacy['scan'];tree=legacy['tree']
-          before=scan(a)
-          pins={'index.html': '4c0895deb1d9400b97f4a45428bc6068a291245c22fd4cd3eff3fac3a09ae114', 'core.html': '60bae497c1ed27e4de9627feb3138fb72a97a9c19fa6b61f592d23a31b940d67', 'coi-serviceworker.js': '7462d393d3618ecb3ee62cefc53e411343918ab321d2e0d56ace81f8d0018961', 'version-v118-test.json': '061a1ccf201edc462a80b781ab81bc401dccfc3e2fa931ad0ae27cf789bc4689', 'test-photoquality/coi-serviceworker.js': 'd03ebe9d87535add831dd4185fb8c199d3326dbf750293c1ffdbe69a3c04a9de', 'test-photoquality/core.html': '863e4e9de5e4e640c48ca7f7d14b206789553350bcb3da97610863a33f8b70e6', 'test-photoquality/index.html': 'b1a0932f1a51f4848d0ea3e3b79acc30edfbfe27c73f23bcd5d9b8d4ec05b7d2', 'test-photoquality/version-v118-test.json': 'f9e5599442e0c6fc98211a21b60d1e03cad15c515e64bf957e3b199f0e8802bb', 'recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'test-photoquality/recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'quiz/index.html': 'e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f'}
-          assert len(before)==626 and tree(before)=='67417b2a05e200ab3c1edf3d2edfe33300f1ca9f65fcde659d2ca9bc855726dd' and all(before.get(k)==v for k,v in pins.items()),'pre-release 626-tree drift; do not overwrite'
-          wanted={'version': '1.23.3', 'publishedAt': '2026-12-22', 'mainJs': 'index-v1233-pager-test2-r1.js', 'runtimeFiles': ['index-v1233-pager-test2-r1.js'], 'rules': 'recognition-rules-v1184-r16.json', 'releaseRevision': 'v1233-main-formal-r1', 'shellRevision': 'v1233-main-formal-shell-r1', 'runtimeSha256': '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb', 'rulesVersion': 'v1.18.4-20261214-r16', 'rulesSha256': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'transportEncoding': 'gzip', 'transportSha256': '5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68', 'transportBytes': 3583851, 'fallbackMainJs': 'index-v1233-pager-test2-r1-raw.js', 'ortTransport': [{'runtimeFile': 'ort.bundle.min-DkPMIImt.js', 'cosFile': 'ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js', 'wireBytes': 112016, 'wireSha256': 'df262e630e075cc1d25abd35ddffde6f556be9cbe4a01f4cbe1576cc9f9cf397', 'decodedBytes': 410492, 'decodedSha256': 'c6c4e552d9837648dedac19c3bcbefda434e6658bf9b4bd9d4bdc610fc8e3915', 'mime': 'application/javascript'}, {'runtimeFile': 'ort-wasm-simd-threaded.jsep-MDYUKy93.wasm', 'cosFile': 'ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm', 'wireBytes': 6624630, 'wireSha256': '9bf702a67a9afdd02571134dd51860177ef93e5320e723a13e64119cc536144b', 'decodedBytes': 28312028, 'decodedSha256': '3ad23231b5bd6d9dda55a7f84606315e0bf35b6750c28ee993c987c54cacab0f', 'mime': 'application/wasm'}]}
-          test=json.loads((a/'test-photoquality/version-v118-test.json').read_bytes())
-          for k in ('mainJs','runtimeFiles','fallbackMainJs','runtimeSha256','transportSha256','transportBytes','ortTransport','rulesSha256','rules'):
-           assert test[k]==wanted[k],k
-          assert test['version']=='1.23.3-test.2' and test['shellRevision']!=wanted['shellRevision'] and test['releaseRevision']!=wanted['releaseRevision']
-          # The immediately preceding, pinned test.2 step validated these same immutable COS gzip/raw bytes, headers, hashes and syntax.
-          ed={'index.html': [['index-v1232-oma-main-formal-r1.js', 'index-v1233-pager-test2-r1.js', 2], ['index-v1232-oma-main-formal-r1-raw.js', 'index-v1233-pager-test2-r1-raw.js', 1], ['v1232-oma-main-formal-shell-r1', 'v1233-main-formal-shell-r1', 2], ['v1232-oma-main-formal-r1', 'v1233-main-formal-r1', 1], ['1.23.2', '1.23.3', 2], ['2026-12-18', '2026-12-22', 1], ['e9f645290b98dd038a2ecd63302e705beaccffef8a93771e08fd568a5aea612f', '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb', 1], ['815f71d9c0492ab75dec393c42f8a8d7aab6fe5edf219f7df2da64c106e331c9', '5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68', 1], ['3578867', '3583851', 1]], 'core.html': [['index-v1232-oma-main-formal-r1.js', 'index-v1233-pager-test2-r1.js', 2], ['index-v1232-oma-main-formal-r1-raw.js', 'index-v1233-pager-test2-r1-raw.js', 2], ['v1232-oma-main-formal-shell-r1', 'v1233-main-formal-shell-r1', 8], ['1.23.2', '1.23.3', 1], ['sha256-6fZFKQuY3QOKLs1jMC5wW+rM/++Kk3ceCP1WilrqYS8=', 'sha256-AxvNW1ZKjaNkSCBAbj5mT3DK0JDm+nbmmMgzXrJTyfs=', 1], ["const FLAG='mingpai-photoquality-coi-reload';", "const FLAG='mingpai-formal-coi-reload';", 1], ['</head>', '<style id="mp1233-page-jump">\nhtml body #fieldRecords .pages .mp1233-page-number{display:inline-block;appearance:none;background:transparent!important;color:inherit;border:0!important;border-radius:3px!important;box-shadow:none!important;font:inherit!important;line-height:1.45!important;vertical-align:baseline;min-width:1.2em!important;min-height:0!important;width:auto!important;height:auto!important;margin:0!important;padding:1px 2px!important;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}\nhtml body #fieldRecords .pages .mp1233-page-input{display:inline-block;box-sizing:content-box!important;vertical-align:baseline;min-width:0!important;width:var(--mp-page-edit-width,3ch)!important;max-width:7ch!important;height:1.4em!important;min-height:0!important;padding:0 2px!important;margin:0!important;font:inherit!important;font-size:16px!important;line-height:1.4!important;text-align:center!important;color:inherit;outline:2px solid #087c69!important;border:0!important;border-radius:3px!important;background:#fff}\nhtml body #fieldRecords .pages .mp1233-page-error{display:block;font-size:.95em;color:#ad3030;line-height:1.3}\nhtml body #fieldRecords .pages .mp1233-page-number[hidden],html body #fieldRecords .pages .mp1233-page-input[hidden],html body #fieldRecords .pages .mp1233-page-error[hidden]{display:none!important}\n</style>\n</head>', 1], ['<input id="cropRotateSlider"', '<div class="hint" role="status" id="mpR19CropDirection" hidden></div>\n      <input id="cropRotateSlider"', 1]], 'version-v118-test.json': [['index-v1232-oma-main-formal-r1.js', 'index-v1233-pager-test2-r1.js', 2], ['index-v1232-oma-main-formal-r1-raw.js', 'index-v1233-pager-test2-r1-raw.js', 1], ['v1232-oma-main-formal-shell-r1', 'v1233-main-formal-shell-r1', 1], ['v1232-oma-main-formal-r1', 'v1233-main-formal-r1', 1], ['1.23.2', '1.23.3', 1], ['2026-12-18', '2026-12-22', 1], ['e9f645290b98dd038a2ecd63302e705beaccffef8a93771e08fd568a5aea612f', '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb', 1], ['815f71d9c0492ab75dec393c42f8a8d7aab6fe5edf219f7df2da64c106e331c9', '5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68', 1], ['3578867', '3583851', 1]], 'coi-serviceworker.js': [['index-v1232-oma-main-formal-r1.js', 'index-v1233-pager-test2-r1.js', 1], ['v1232-oma-main-formal-shell-r1', 'v1233-main-formal-shell-r1', 1], ['v1232-oma-main-formal-r1', 'v1233-main-formal-r1', 1], ['1.23.2', '1.23.3', 1], ['e9f645290b98dd038a2ecd63302e705beaccffef8a93771e08fd568a5aea612f', '031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb', 1], ['sha256-6fZFKQuY3QOKLs1jMC5wW+rM/++Kk3ceCP1WilrqYS8=', 'sha256-AxvNW1ZKjaNkSCBAbj5mT3DK0JDm+nbmmMgzXrJTyfs=', 1], ['10964074', '10978418', 1], ['const BOUND_CORE_BYTES=64204;', 'const BOUND_CORE_BYTES=65594;', 1], ['const BOUND_CORE_SHA="60bae497c1ed27e4de9627feb3138fb72a97a9c19fa6b61f592d23a31b940d67";', 'const BOUND_CORE_SHA="f8c85f91dd28a6e3807259cb5ec755ae0e9c9abf2c88ff1483692d5a53d70907";', 1]]}
-          for k,rows in ed.items():
-           p=a/k;s=p.read_bytes().decode()
-           for old,new,n in rows:
-            assert s.count(old)==n,(k,old,n);s=s.replace(old,new)
-           p.write_bytes(s.encode())
-          expected={'index.html': 'f927767d11580fd998064b4011d714b2139d61ee87ee8290b7850161b97321db', 'core.html': 'f8c85f91dd28a6e3807259cb5ec755ae0e9c9abf2c88ff1483692d5a53d70907', 'coi-serviceworker.js': '5a9a73e8a5b04d066df78fffaa298b755201df619aae3b0f254117f481348362', 'version-v118-test.json': 'fec21f0329088ea01d801285eb92d3cd29f6fe2ac8bc90ab80bdc509ab929b60', 'test-photoquality/coi-serviceworker.js': 'd03ebe9d87535add831dd4185fb8c199d3326dbf750293c1ffdbe69a3c04a9de', 'test-photoquality/core.html': '863e4e9de5e4e640c48ca7f7d14b206789553350bcb3da97610863a33f8b70e6', 'test-photoquality/index.html': 'b1a0932f1a51f4848d0ea3e3b79acc30edfbfe27c73f23bcd5d9b8d4ec05b7d2', 'test-photoquality/version-v118-test.json': 'f9e5599442e0c6fc98211a21b60d1e03cad15c515e64bf957e3b199f0e8802bb', 'recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'test-photoquality/recognition-rules-v1184-r16.json': '5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7', 'quiz/index.html': 'e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f'}
-          after=scan(a)
-          assert set(after)==set(before) and len(after)==626 and tree(after)=='1f9b38630544a5a6934cd2c3f1c14f3ef42a18ee7a8798bc2fa56f8e07638747' and all(after.get(k)==v for k,v in expected.items()),'candidate tree mismatch'
-          assert {k for k in before if before[k]!=after[k]}==set(ed)=={'index.html','core.html','coi-serviceworker.js','version-v118-test.json'}
-          assert json.loads((a/'version-v118-test.json').read_bytes())==wanted
-          legacy['bind_core'](a,wanted,'')
-          sw=(a/'coi-serviceworker.js').read_text()
-          assert 'const BOUND_CORE_BYTES='+str((a/'core.html').stat().st_size)+';' in sw
-          assert 'const siblingScopes=["test-photoquality","quiz"]' in sw and 'const SHELL_CACHE="mingpai-shell-v1233-main-formal-r1";' in sw
-          print('PASS real 626-file promotion: formal 1.23.3, original formal SW scope, correct pinned core, test/quiz/rules unchanged, runtime identical to phone-accepted test.2')
-          PY
-
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
