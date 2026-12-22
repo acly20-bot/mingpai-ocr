@@ -1,0 +1,191 @@
+{
+  "frozenRelease": "1.23.3",
+  "acceptedSourceCommit": "c2cc814448dbf5f5f265a313ca311d5a451551df",
+  "acceptedRun": 51094526093,
+  "acceptedRunNumber": 477,
+  "acceptedAt": "2026-12-22T15:23:11Z",
+  "acceptedArtifactId": 17560414140,
+  "acceptedArtifactZipSha256": "8fc2781b4e06e46933399b8259c8998ee30b8b27ae9d141b3323eccf2b555b4d",
+  "acceptedArtifactBytes": 23906499,
+  "checkedAtUTC": "2026-12-22T15:25:18.477369+00:00",
+  "fileCount": 626,
+  "acceptedTreeDigest": "1f9b38630544a5a6934cd2c3f1c14f3ef42a18ee7a8798bc2fa56f8e07638747",
+  "rollbackTreeDigest": "67417b2a05e200ab3c1edf3d2edfe33300f1ca9f65fcde659d2ca9bc855726dd",
+  "parentTreeDigest": "d9a1f49f915255ee1d9986f4640553f053a56e74d39d440c8e73d9cff9063f09",
+  "parentCommit": "1ba6e7b21c6f39ccf8fcaa5453e229f93db2d904",
+  "parentBuilderPins": {
+    "restore.py": "666ef376f99fc7467f3f0b745aef0db65d7a5908383b3962a5ff3c89c2c2b5b8",
+    "manifest.json": "b7a815e7af4d5f3ebc2d3ff09726601c722dee4a1beafe938167ac13ebddb292",
+    "overlay.json.gz.b64": "40eb3f58c826fbfb910659c0b9115372dc594a7d027204bfbfa9df1d9abfa9b4"
+  },
+  "pins": {
+    "index.html": "f927767d11580fd998064b4011d714b2139d61ee87ee8290b7850161b97321db",
+    "core.html": "f8c85f91dd28a6e3807259cb5ec755ae0e9c9abf2c88ff1483692d5a53d70907",
+    "coi-serviceworker.js": "5a9a73e8a5b04d066df78fffaa298b755201df619aae3b0f254117f481348362",
+    "version-v118-test.json": "fec21f0329088ea01d801285eb92d3cd29f6fe2ac8bc90ab80bdc509ab929b60",
+    "test-photoquality/coi-serviceworker.js": "d03ebe9d87535add831dd4185fb8c199d3326dbf750293c1ffdbe69a3c04a9de",
+    "test-photoquality/core.html": "863e4e9de5e4e640c48ca7f7d14b206789553350bcb3da97610863a33f8b70e6",
+    "test-photoquality/index.html": "b1a0932f1a51f4848d0ea3e3b79acc30edfbfe27c73f23bcd5d9b8d4ec05b7d2",
+    "test-photoquality/version-v118-test.json": "f9e5599442e0c6fc98211a21b60d1e03cad15c515e64bf957e3b199f0e8802bb",
+    "recognition-rules-v1184-r16.json": "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7",
+    "test-photoquality/recognition-rules-v1184-r16.json": "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7",
+    "quiz/index.html": "e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f"
+  },
+  "rollbackPins": {
+    "index.html": "4c0895deb1d9400b97f4a45428bc6068a291245c22fd4cd3eff3fac3a09ae114",
+    "core.html": "60bae497c1ed27e4de9627feb3138fb72a97a9c19fa6b61f592d23a31b940d67",
+    "coi-serviceworker.js": "7462d393d3618ecb3ee62cefc53e411343918ab321d2e0d56ace81f8d0018961",
+    "version-v118-test.json": "061a1ccf201edc462a80b781ab81bc401dccfc3e2fa931ad0ae27cf789bc4689",
+    "test-photoquality/coi-serviceworker.js": "d03ebe9d87535add831dd4185fb8c199d3326dbf750293c1ffdbe69a3c04a9de",
+    "test-photoquality/core.html": "863e4e9de5e4e640c48ca7f7d14b206789553350bcb3da97610863a33f8b70e6",
+    "test-photoquality/index.html": "b1a0932f1a51f4848d0ea3e3b79acc30edfbfe27c73f23bcd5d9b8d4ec05b7d2",
+    "test-photoquality/version-v118-test.json": "f9e5599442e0c6fc98211a21b60d1e03cad15c515e64bf957e3b199f0e8802bb",
+    "recognition-rules-v1184-r16.json": "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7",
+    "test-photoquality/recognition-rules-v1184-r16.json": "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7",
+    "quiz/index.html": "e2c5616112ade5463d8cad2c2e607b7994bc54d18d43945f2d60e2e718373c4f"
+  },
+  "overlaySha256": "0a31313bd84a3e41354ba81bd5ec73f32b43cf4f9b0637ebd8ef262069b3c2cc",
+  "formal": {
+    "version": "1.23.3",
+    "publishedAt": "2026-12-22",
+    "mainJs": "index-v1233-pager-test2-r1.js",
+    "runtimeFiles": [
+      "index-v1233-pager-test2-r1.js"
+    ],
+    "rules": "recognition-rules-v1184-r16.json",
+    "releaseRevision": "v1233-main-formal-r1",
+    "shellRevision": "v1233-main-formal-shell-r1",
+    "runtimeSha256": "031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb",
+    "rulesVersion": "v1.18.4-20261214-r16",
+    "rulesSha256": "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7",
+    "transportEncoding": "gzip",
+    "transportSha256": "5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68",
+    "transportBytes": 3583851,
+    "fallbackMainJs": "index-v1233-pager-test2-r1-raw.js",
+    "ortTransport": [
+      {
+        "runtimeFile": "ort.bundle.min-DkPMIImt.js",
+        "cosFile": "ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js",
+        "wireBytes": 112016,
+        "wireSha256": "df262e630e075cc1d25abd35ddffde6f556be9cbe4a01f4cbe1576cc9f9cf397",
+        "decodedBytes": 410492,
+        "decodedSha256": "c6c4e552d9837648dedac19c3bcbefda434e6658bf9b4bd9d4bdc610fc8e3915",
+        "mime": "application/javascript"
+      },
+      {
+        "runtimeFile": "ort-wasm-simd-threaded.jsep-MDYUKy93.wasm",
+        "cosFile": "ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm",
+        "wireBytes": 6624630,
+        "wireSha256": "9bf702a67a9afdd02571134dd51860177ef93e5320e723a13e64119cc536144b",
+        "decodedBytes": 28312028,
+        "decodedSha256": "3ad23231b5bd6d9dda55a7f84606315e0bf35b6750c28ee993c987c54cacab0f",
+        "mime": "application/wasm"
+      }
+    ]
+  },
+  "test": {
+    "version": "1.23.3-test.2",
+    "publishedAt": "2026-12-22",
+    "mainJs": "index-v1233-pager-test2-r1.js",
+    "runtimeFiles": [
+      "index-v1233-pager-test2-r1.js"
+    ],
+    "rules": "recognition-rules-v1184-r16.json",
+    "releaseRevision": "v1233-pager-test2-r1",
+    "shellRevision": "v1233-pager-test2-shell-r1",
+    "runtimeSha256": "031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb",
+    "rulesVersion": "v1.18.4-20261214-r16",
+    "rulesSha256": "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7",
+    "transportEncoding": "gzip",
+    "transportSha256": "5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68",
+    "transportBytes": 3583851,
+    "fallbackMainJs": "index-v1233-pager-test2-r1-raw.js",
+    "ortTransport": [
+      {
+        "runtimeFile": "ort.bundle.min-DkPMIImt.js",
+        "cosFile": "ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js",
+        "wireBytes": 112016,
+        "wireSha256": "df262e630e075cc1d25abd35ddffde6f556be9cbe4a01f4cbe1576cc9f9cf397",
+        "decodedBytes": 410492,
+        "decodedSha256": "c6c4e552d9837648dedac19c3bcbefda434e6658bf9b4bd9d4bdc610fc8e3915",
+        "mime": "application/javascript"
+      },
+      {
+        "runtimeFile": "ort-wasm-simd-threaded.jsep-MDYUKy93.wasm",
+        "cosFile": "ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm",
+        "wireBytes": 6624630,
+        "wireSha256": "9bf702a67a9afdd02571134dd51860177ef93e5320e723a13e64119cc536144b",
+        "decodedBytes": 28312028,
+        "decodedSha256": "3ad23231b5bd6d9dda55a7f84606315e0bf35b6750c28ee993c987c54cacab0f",
+        "mime": "application/wasm"
+      }
+    ]
+  },
+  "rollbackFormal": {
+    "version": "1.23.2",
+    "publishedAt": "2026-12-18",
+    "mainJs": "index-v1232-oma-main-formal-r1.js",
+    "runtimeFiles": [
+      "index-v1232-oma-main-formal-r1.js"
+    ],
+    "rules": "recognition-rules-v1184-r16.json",
+    "releaseRevision": "v1232-oma-main-formal-r1",
+    "shellRevision": "v1232-oma-main-formal-shell-r1",
+    "runtimeSha256": "e9f645290b98dd038a2ecd63302e705beaccffef8a93771e08fd568a5aea612f",
+    "rulesVersion": "v1.18.4-20261214-r16",
+    "rulesSha256": "5615fac1d40170566c734b0aeeade88f51e2449e37c5325eecfd8831614d9fb7",
+    "transportEncoding": "gzip",
+    "transportSha256": "815f71d9c0492ab75dec393c42f8a8d7aab6fe5edf219f7df2da64c106e331c9",
+    "transportBytes": 3578867,
+    "fallbackMainJs": "index-v1232-oma-main-formal-r1-raw.js",
+    "ortTransport": [
+      {
+        "runtimeFile": "ort.bundle.min-DkPMIImt.js",
+        "cosFile": "ort.bundle.min-DkPMIImt-v1230-test6-gzip-r1.js",
+        "wireBytes": 112016,
+        "wireSha256": "df262e630e075cc1d25abd35ddffde6f556be9cbe4a01f4cbe1576cc9f9cf397",
+        "decodedBytes": 410492,
+        "decodedSha256": "c6c4e552d9837648dedac19c3bcbefda434e6658bf9b4bd9d4bdc610fc8e3915",
+        "mime": "application/javascript"
+      },
+      {
+        "runtimeFile": "ort-wasm-simd-threaded.jsep-MDYUKy93.wasm",
+        "cosFile": "ort-wasm-simd-threaded.jsep-MDYUKy93-v1230-test6-gzip-r1.wasm",
+        "wireBytes": 6624630,
+        "wireSha256": "9bf702a67a9afdd02571134dd51860177ef93e5320e723a13e64119cc536144b",
+        "decodedBytes": 28312028,
+        "decodedSha256": "3ad23231b5bd6d9dda55a7f84606315e0bf35b6750c28ee993c987c54cacab0f",
+        "mime": "application/wasm"
+      }
+    ]
+  },
+  "runtimePins": [
+    {
+      "version": "1.23.3",
+      "gzip": {
+        "file": "index-v1233-pager-test2-r1.js",
+        "bytes": 3583851,
+        "sha256": "5b822226bf265aa7bcdbbd5095b65702ded24a09ffa5a07a7560d60ef0555f68"
+      },
+      "raw": {
+        "file": "index-v1233-pager-test2-r1-raw.js",
+        "bytes": 10978418,
+        "sha256": "031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb"
+      }
+    },
+    {
+      "version": "1.23.2",
+      "gzip": {
+        "file": "index-v1232-oma-main-formal-r1.js",
+        "bytes": 3578867,
+        "sha256": "815f71d9c0492ab75dec393c42f8a8d7aab6fe5edf219f7df2da64c106e331c9"
+      },
+      "raw": {
+        "file": "index-v1232-oma-main-formal-r1-raw.js",
+        "bytes": 10964074,
+        "sha256": "e9f645290b98dd038a2ecd63302e705beaccffef8a93771e08fd568a5aea612f"
+      }
+    }
+  ],
+  "knownTest2WarmLimitation": "Retained byte-exact test.2 SW refers to old test core length/hash and returns HTTP 502 on a controlled warm iframe reload. Formal root verified correct independent binding. No integrity bypass and no test-lane change."
+}
