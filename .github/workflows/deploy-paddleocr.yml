@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/deploy-paddleocr.yml'
       - 'tools/multiphoto/**'
+      - 'tools/recognition-rules/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -116,6 +117,12 @@ jobs:
             curl -fsSL --compressed --retry 2 --max-time 120 "$base/$file" -o "/tmp/$file"
             echo "$sha  /tmp/$file" | sha256sum -c -
           done < /tmp/ort-files
+      - name: Bind verified r17 recognition rules to both unchanged app versions
+        run: |
+          set -euo pipefail
+          python -I tools/recognition-rules/apply_rules.py --root app --rules tools/recognition-rules/r17.delta.json --sha256 98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da
+          node --check app/coi-serviceworker.js
+          node --check app/test-photoquality/coi-serviceworker.js
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
