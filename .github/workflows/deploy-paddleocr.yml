@@ -6,6 +6,7 @@ on:
       - '.github/workflows/deploy-paddleocr.yml'
       - 'tools/multiphoto/**'
       - 'tools/recognition-rules/**'
+      - 'tools/field-evidence-test/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -123,6 +124,17 @@ jobs:
           python -I tools/recognition-rules/apply_rules.py --root app --rules tools/recognition-rules/r17.delta.json --sha256 98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da
           node --check app/coi-serviceworker.js
           node --check app/test-photoquality/coi-serviceworker.js
+      - name: Generate only the field evidence test entry from the verified baseline
+        run: |
+          set -euo pipefail
+          src=tools/field-evidence-test
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1233-pager-test2-r1-raw.js' -o "$work/baseline.js"
+          echo "031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb  $work/baseline.js" | sha256sum -c -
+          python -I "$src/build_test.py" --root app --baseline "$work/baseline.js" --source "$src" --work "$work"
+          test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = 'b79c4be6ef7116d83e5febcd4c9fb6a7c1136512185ba8f8c505196b5edfd5e6'
+          test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = '3fe6022fc6993b124c1e7f7eeb0f644b834056fb1cb883b49aa5b94e13d3410d'
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
