@@ -10,6 +10,7 @@ on:
       - 'tools/field-evidence-phase1/**'
       - 'tools/field-evidence-phase2/**'
       - 'tools/test-runtime-cos/**'
+      - 'tools/formal-v1234/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -195,6 +196,20 @@ jobs:
           test "$(jq -r '.rulesShaUnchanged' "$work/receipt.json")" = '98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da'
           test "$(jq -r '.cos[0].wireSHA' "$work/receipt.json")" = 'a051b550df863d1363c5e60cbb45e278770c6f4f1e3497803a0801e8d4b35c8c'
           python -I "$src/verify_cos.py" "$work/receipt.json"
+      - name: Promote verified test4.1 to formal v1.23.4 with diagnostics hidden only
+        run: |
+          set -euo pipefail
+          src=tools/formal-v1234/promote.py
+          echo "ff317b9cf9f39f3fee74dad426f6f5054c0af6b2fa3c3ba3d38ba6e5248245b8  $src" | sha256sum -c -
+          python -I "$src" app > /tmp/promotion1234.json
+          cat /tmp/promotion1234.json
+          test "$(jq -r '.inputTree' /tmp/promotion1234.json)" = 'b18e37f1ba9371d64ba0f4fa3dcf1ca2cf0a249354a5c42edeaf363433fee342'
+          test "$(jq -r '.files' /tmp/promotion1234.json)" = '632'
+          test "$(jq -r '.unchanged' /tmp/promotion1234.json)" = '628'
+          echo "af6e8970023c2a91f0a90cf881159468716644e80749e62388920e7f640497fb  app/version-v118-test.json" | sha256sum -c -
+          echo "efbb65774def2d723aaeb6e067bd5d328a57c8e76ead49cdd85ea31548460852  app/index.html" | sha256sum -c -
+          echo "045865b6b7c9666a9d6ad6d1f169e674c72b60eab2c3b7977878bdbe0b25645b  app/coi-serviceworker.js" | sha256sum -c -
+          echo "536196721e024775650cc02133061fefa3cbc75437130782565e18fced02163e  app/core.html" | sha256sum -c -
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
