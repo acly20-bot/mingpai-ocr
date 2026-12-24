@@ -185,7 +185,7 @@ jobs:
           src=tools/test-runtime-cos
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
-          echo "8f9ef15d9d2ba6c9567f3cb5f9d320e04529c2483889b675098ceac048a1e63d  $src/build.py" | sha256sum -c -
+          echo "2806806a2d31786dab3f9fcaa94b01a33fe26be1761c3a158a55ed8c4b35d404  $src/build.py" | sha256sum -c -
           echo "e7b5f4e918c57c1acb3a15f2ed963bc0462948c84805a5cea65d918b2c2ab115  $src/verify_cos.py" | sha256sum -c -
           python -I "$src/build.py" --root app --out "$work"
           test "$(jq -r '.inputTree' "$work/receipt.json")" = 'bd07e0015c15e5b9b23504ae487fbd4070fa6c5f22c61e7d5113d7fe328e4bb1'

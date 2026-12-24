@@ -26,6 +26,10 @@ def go(root,out):
  out.mkdir(parents=True,exist_ok=True);cos=out/'COS';cos.mkdir(exist_ok=True)
  # Stable gzip artifact. Pin the wire bytes as well as the existing decompressed runtime.
  zipped=gzip.compress(main,compresslevel=6,mtime=0)
+ # Python 3.13+ sets the gzip OS header to 255; normalize to the verified Linux transport byte.
+ assert zipped[:9]==bytes.fromhex("1f8b08000000000000") and zipped[9] in (3,255)
+ zipped=zipped[:9]+bytes([3])+zipped[10:]
+ assert h(zipped)=="a051b550df863d1363c5e60cbb45e278770c6f4f1e3497803a0801e8d4b35c8c"
  (cos/GZIP_NAME).write_bytes(zipped);(cos/RAW_NAME).write_bytes(main)
  assert gzip.decompress(zipped)==main
  v={**m,'version':V,'releaseRevision':REV,'shellRevision':SHELL,'mainJs':GZIP_NAME,'runtimeFiles':[GZIP_NAME],'runtimeSha256':SHA,'transportEncoding':'gzip','transportSha256':h(zipped),'transportBytes':len(zipped),'fallbackMainJs':RAW_NAME}
