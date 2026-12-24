@@ -7,6 +7,7 @@ on:
       - 'tools/multiphoto/**'
       - 'tools/recognition-rules/**'
       - 'tools/field-evidence-test/**'
+      - 'tools/field-evidence-phase1/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -141,6 +142,22 @@ jobs:
           python -I "$src/build_test.py" --root app --baseline "$work/baseline.js" --source "$src" --work "$work" --previous "$work/prior"
           test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = '081bec3f5b05ffa34aeead9b02a58b6ae8b2aa24fbbceaa53215162ecfe2fe83'
           test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = '814a2c86e124e653b1adf8672dc1f35ddcc6ffd510d282640232be6ffd129472'
+      - name: Generate only phase1 test3 from immutable accepted test2
+        run: |
+          set -euo pipefail
+          src=tools/field-evidence-phase1
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          echo "71e8f538c41059c3f91e1b964630697f344d73e82447c7d0d75230514dda1009  $src/compile.py" | sha256sum -c -
+          echo "f62b3973d3e0935e2a10daaa46127c0653fbc89e0ed746a39fa8848ceb634af8  $src/semantics.js" | sha256sum -c -
+          echo "5308d5ba416ab12fa3f4857e50a665375ced2c953d6aea4b2adfc19d1186a35a  $src/test_build.py" | sha256sum -c -
+          python -I "$src/test_build.py" --root app --source "$src" --work "$work" --expect c217961b435a07d8c1d0f361fd2044c6020aa63e92bbd5c612a5550a2259c860
+          test "$(jq -r '.rootTreeBefore' "$work/receipt.json")" = '081bec3f5b05ffa34aeead9b02a58b6ae8b2aa24fbbceaa53215162ecfe2fe83'
+          test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = '140c94a9f834bfa923f0ec1f73765c94224a5bf8624ae26f9661f27b3f55a721'
+          test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = 'c217961b435a07d8c1d0f361fd2044c6020aa63e92bbd5c612a5550a2259c860'
+          test "$(jq -r '.runtime.bytes' "$work/receipt.json")" = '11033268'
+          test "$(jq -r '.fileCount' "$work/receipt.json")" = '631'
+          test "$(jq -r '.rulesUnchanged' "$work/receipt.json")" = '98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da'
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
