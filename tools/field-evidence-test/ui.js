@@ -24,10 +24,10 @@
   const changedInputs = new WeakSet(), attachedOwners = new WeakSet();
   const labels = {model:'型号',code:'编号'};
   const states = {keep:'保留',suggest:'建议核对',review:'待核',manual:'人工核对'};
-  const reasons = {'manual-lock':'已有手工输入，保留当前值','verified-existing-rule':'既有验证规则支持当前值','weak-unlabelled-candidate':'只有像编号/型号的候选字串，没有明确字段标签','no-field-evidence':'没有可确认的字段依据','competing-role-evidence':'存在多个互相冲突的候选','current-has-field-evidence':'当前值有相应字段依据','field-evidence':'对应标签或相关证据支持此候选','cross-field-ambiguity':'型号与编号候选存在冲突'};
+  const reasons = {'explicit-serial-udi-conflict':'序列号标签和 UDI（21）读数不同，请对照原图','weak-reverse-adjacency':'只有标签前一行出现候选，不能确定所属字段','repeated-model-unknown-row':'当前型号在原文中不止一次出现，但只识别出残缺的“型”，无法确认它们在同一行','aligned-partial-label-only':'本次文字框显示当前值与“型”按多行对齐，但标签不全、没有第二处独立文字印证，仍待核','layout-role-conflict':'分栏位置和明确的型号文字给出不同结果，请看原图','model-value-not-labelled-serial':'这串字符已有型号依据，未见它也是设备编号的独立证据','manual-lock':'已有手工输入，保留当前值','verified-existing-rule':'既有验证规则支持当前值','weak-unlabelled-candidate':'只有像编号/型号的候选字串，没有明确字段标签','no-field-evidence':'没有可确认的字段依据','competing-role-evidence':'存在多个互相冲突的候选','current-has-field-evidence':'当前值有相应字段依据','field-evidence':'对应标签或相关证据支持此候选','cross-field-ambiguity':'型号与编号候选存在冲突'};
   function sourceText(source,field){
     const label=field==='model'?'型号':'SN / 序列号';
-    const descriptions={inline:label+'标签同一行',next:label+'标签后相邻行',prior:label+'标签前相邻行',parallel:'并列标签及对应值的位置顺序',udi:'UDI（21）序列号',geometry:'本次OCR文字框位置与文字证据一致',protected:'本次命中的既有规则',manual:'手工输入'};
+    const descriptions={calibratedColumns:'完整型号标签与右列唯一值对齐，附近至少两种参数的标签和单位也对齐',splitColumns:'分开的“型”“号”两字紧邻同一行，右列值与其他参数行对齐',partialColumns:'“型”残缺；同一张图还有另一处完整相同字串，且至少三种参数行对齐，仅印证当前值',inline:label+'标签同一行',next:label+'标签后相邻行',prior:label+'标签前相邻行',parallel:'并列标签及对应值的位置顺序',udi:'UDI（21）序列号',geometry:'本次OCR文字框位置与文字证据一致',protected:'本次命中的既有规则',manual:'手工输入'};
     return [...new Set(String(source||'').split('+').map(k=>descriptions[k]).filter(Boolean))].join('；');
   }
   const clean = (s) => String(s ?? '').trim();
@@ -77,6 +77,10 @@
           const evidence=sourceText(result.source,f);
           const detail=(result.reason==='field-evidence'||result.reason==='current-has-field-evidence'||result.reason==='verified-existing-rule')&&evidence?reason+'：'+evidence:reason;
           if(detail)line.append(element('div',detail));
+          if(result.reason==='explicit-serial-udi-conflict'&&result.details){
+            const parts=[['序列号标签',result.details.labelled],['UDI（21）',result.details.udi]];
+            for(const [label,vs] of parts)if(Array.isArray(vs)&&vs.length)line.append(element('div',label+'：'+vs.slice(0,3).map(x=>String(x).slice(0,64)).join(' / ')));
+          }
           panel.append(line);
         }
       }catch(_){panel.replaceChildren();showMessage('本次字段依据无法生成，可继续正常审核。');}

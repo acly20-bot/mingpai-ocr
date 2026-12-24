@@ -132,9 +132,15 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1233-pager-test2-r1-raw.js' -o "$work/baseline.js"
           echo "031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb  $work/baseline.js" | sha256sum -c -
-          python -I "$src/build_test.py" --root app --baseline "$work/baseline.js" --source "$src" --work "$work"
-          test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = 'b79c4be6ef7116d83e5febcd4c9fb6a7c1136512185ba8f8c505196b5edfd5e6'
-          test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = '3fe6022fc6993b124c1e7f7eeb0f644b834056fb1cb883b49aa5b94e13d3410d'
+          # Read-only immutable previous test entry sources for currently-open test.1 clients.
+          prior='273bd9d085f16c6dc58d4ee73f4648b15f44ef45'
+          git fetch --no-tags --depth=1 origin "$prior"
+          mkdir "$work/prior"
+          git show "${prior}:$src/engine.js" > "$work/prior/engine.js"
+          git show "${prior}:$src/ui.js" > "$work/prior/ui.js"
+          python -I "$src/build_test.py" --root app --baseline "$work/baseline.js" --source "$src" --work "$work" --previous "$work/prior"
+          test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = '081bec3f5b05ffa34aeead9b02a58b6ae8b2aa24fbbceaa53215162ecfe2fe83'
+          test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = '814a2c86e124e653b1adf8672dc1f35ddcc6ffd510d282640232be6ffd129472'
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
