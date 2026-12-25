@@ -12,6 +12,7 @@ on:
       - 'tools/test-runtime-cos/**'
       - 'tools/formal-v1234/**'
       - 'tools/cpu-stream-a1/**'
+      - 'tools/cpu-lm1/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -225,6 +226,24 @@ jobs:
           test "$(jq -r '.unchanged' "$work/receipt.json")" = '628'
           test "$(jq -r '.inputTree' "$work/receipt.json")" = 'ac69fd55b1715eb323ddd8ae624492280659558e535fed3c00b9c6893a050348'
           python -I tools/test-runtime-cos/verify_cos.py "$work/receipt.json"
+      - name: Apply verified low-memory LM1 test only
+        run: |
+          set -euo pipefail
+          src=tools/cpu-lm1
+          echo "31ee1726db74ab47f5b8e8182fdc202627b17d8cec95d08189892111fd96fdaf  $src/apply.py" | sha256sum -c -
+          echo "1318a1624991557856c6f6f0c9d371c7d94257f67d98e0695e9efca3743d68a2  $src/verify.py" | sha256sum -c -
+          echo "333bac61692dc8cbc581c235fdaba713c696e0c9ccb731a1099f2993aa9ec01e  $src/shell-receipt.json" | sha256sum -c -
+          echo "2f402b1fcae1179e75ada3464ffb7705b00de25938ee7722920d2180d8f4e4fd  $src/release/manifest.json" | sha256sum -c -
+          python -I "$src/verify.py" "$src/release/manifest.json"
+          python -I "$src/apply.py" app 04f1749eb02f18431fb479241e1d136affb93fdd744e456f7dcb019c4c128390 > /tmp/lm1-apply.json
+          cat /tmp/lm1-apply.json
+          test "$(jq -r '.files' /tmp/lm1-apply.json)" = '632'
+          test "$(jq -r '.unchanged' /tmp/lm1-apply.json)" = '628'
+          echo "35170aa4bc38a6f9a46d32179a36722eff9a4782ea55cc3a5f3d6e01569faf1e  app/test-photoquality/index.html" | sha256sum -c -
+          echo "36d45ffb45a85d73db4656400aa1cb663e3eb7a253da7c92adda50f43b651e76  app/test-photoquality/core.html" | sha256sum -c -
+          echo "494c01fa22d7c9ebd4c1305295aa069e47287add3e64bb17b7e7536288e560e2  app/test-photoquality/coi-serviceworker.js" | sha256sum -c -
+          echo "2eae7927a1aa5bb8cda8ece02f382a8f883590880c9f165ffcdb930e1dd56b3a  app/test-photoquality/version-v118-test.json" | sha256sum -c -
+          node --check app/test-photoquality/coi-serviceworker.js
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
