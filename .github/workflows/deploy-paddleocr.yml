@@ -1,20 +1,18 @@
-name: Deploy Mingpai OCR (v1.23.3 verified baseline)
+name: Deploy Mingpai OCR (verified v1.23.5 baseline)
 on:
   push:
     branches: [main]
     paths:
       - '.github/workflows/deploy-paddleocr.yml'
-      - 'tools/multiphoto/**'
-      - 'tools/recognition-rules/**'
-      - 'tools/field-evidence-test/**'
-      - 'tools/field-evidence-phase1/**'
-      - 'tools/field-evidence-phase2/**'
-      - 'tools/test-runtime-cos/**'
-      - 'tools/formal-v1234/**'
-      - 'tools/cpu-stream-a1/**'
-      - 'tools/cpu-lm1/**'
+      - 'tools/baseline-v1235/**'
       - 'tools/cpu-u1/**'
       - 'tools/formal-v1235/**'
+      - 'tools/recognition-rules/**'
+      - 'tools/multiphoto/**'
+      - 'tools/field-evidence-phase2/semantic-tests.cjs'
+      - 'tools/field-evidence-phase2/fields.js'
+      - 'tools/field-evidence-phase2/specific.js'
+      - 'tools/test-runtime-cos/verify_cos.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,19 +26,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Restore and verify all 626 files from the frozen v1.23.3 Git baseline
+      - name: Get immutable offline parent source
         run: |
           set -euo pipefail
           ref=release-baseline/v1233-verified
+          pin=de9a334ff6950c9126be49d06c4b32b164e6fd83
           git fetch --no-tags --depth=1 origin "refs/heads/$ref:refs/remotes/origin/$ref"
-          commit=$(git rev-parse "refs/remotes/origin/$ref")
-          test "$commit" = "de9a334ff6950c9126be49d06c4b32b164e6fd83"
+          test "$(git rev-parse "refs/remotes/origin/$ref")" = "$pin"
           mkdir frozen
-          git archive "$commit" | tar -xf - -C frozen
-          python -I frozen/baseline-v1233/restore.py --output app --verify-live-runtimes
+          git archive "$pin" | tar -xf - -C frozen
+      - name: Materialize and check all 632 bytesets for production and isolated rollback
+        run: |
+          set -euo pipefail
+          python -I tools/baseline-v1235/restore.py --frozen frozen --output app
+          python -I tools/baseline-v1235/restore.py --frozen frozen --output "$RUNNER_TEMP/v1234-with-u1" --mode rollback
           node --check app/coi-serviceworker.js
           node --check app/test-photoquality/coi-serviceworker.js
           node --test tools/multiphoto/merge.test.mjs
+          node tools/field-evidence-phase2/semantic-tests.cjs
+      - name: Verify current JS pair, compact model, and retained previous formal JS for rollback
+        run: |
+          set -euo pipefail
+          python -I tools/cpu-u1/verify.py tools/cpu-u1/release/manifest.json
+          python -I tools/test-runtime-cos/verify_cos.py tools/baseline-v1235/rollback-runtime.json
+      - name: Check original recognizer, detector and direction model unchanged
+        run: |
+          set -euo pipefail
+          base=https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/models
+          while read -r sha size name; do
+            file="$RUNNER_TEMP/$name"
+            curl -fsSL --retry 2 --max-time 120 "$base/$name" -o "$file"
+            test "$(wc -c < "$file")" -eq "$size"
+            echo "$sha  $file" | sha256sum -c -
+          done < tools/baseline-v1235/model-pins.txt
       - name: Verify production SCF health
         run: |
           set -euo pipefail
@@ -126,161 +144,6 @@ jobs:
             curl -fsSL --compressed --retry 2 --max-time 120 "$base/$file" -o "/tmp/$file"
             echo "$sha  /tmp/$file" | sha256sum -c -
           done < /tmp/ort-files
-      - name: Bind verified r17 recognition rules to both unchanged app versions
-        run: |
-          set -euo pipefail
-          python -I tools/recognition-rules/apply_rules.py --root app --rules tools/recognition-rules/r17.delta.json --sha256 98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da
-          node --check app/coi-serviceworker.js
-          node --check app/test-photoquality/coi-serviceworker.js
-      - name: Generate only the field evidence test entry from the verified baseline
-        run: |
-          set -euo pipefail
-          src=tools/field-evidence-test
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          curl -fLsS --proto '=https' --proto-redir '=https' --retry 2 --max-time 95 'https://mingpai-ocr-1387910526.cos.ap-guangzhou.myqcloud.com/assets/index-v1233-pager-test2-r1-raw.js' -o "$work/baseline.js"
-          echo "031bcd5b564a8da3644820406e3e664f70cad090e6fa76e698c8335eb253c9fb  $work/baseline.js" | sha256sum -c -
-          # Read-only immutable previous test entry sources for currently-open test.1 clients.
-          prior='273bd9d085f16c6dc58d4ee73f4648b15f44ef45'
-          git fetch --no-tags --depth=1 origin "$prior"
-          mkdir "$work/prior"
-          git show "${prior}:$src/engine.js" > "$work/prior/engine.js"
-          git show "${prior}:$src/ui.js" > "$work/prior/ui.js"
-          python -I "$src/build_test.py" --root app --baseline "$work/baseline.js" --source "$src" --work "$work" --previous "$work/prior"
-          test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = '081bec3f5b05ffa34aeead9b02a58b6ae8b2aa24fbbceaa53215162ecfe2fe83'
-          test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = '814a2c86e124e653b1adf8672dc1f35ddcc6ffd510d282640232be6ffd129472'
-      - name: Generate only phase1 test3 from immutable accepted test2
-        run: |
-          set -euo pipefail
-          src=tools/field-evidence-phase1
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          echo "71e8f538c41059c3f91e1b964630697f344d73e82447c7d0d75230514dda1009  $src/compile.py" | sha256sum -c -
-          echo "f62b3973d3e0935e2a10daaa46127c0653fbc89e0ed746a39fa8848ceb634af8  $src/semantics.js" | sha256sum -c -
-          echo "5308d5ba416ab12fa3f4857e50a665375ced2c953d6aea4b2adfc19d1186a35a  $src/test_build.py" | sha256sum -c -
-          python -I "$src/test_build.py" --root app --source "$src" --work "$work" --expect c217961b435a07d8c1d0f361fd2044c6020aa63e92bbd5c612a5550a2259c860
-          test "$(jq -r '.rootTreeBefore' "$work/receipt.json")" = '081bec3f5b05ffa34aeead9b02a58b6ae8b2aa24fbbceaa53215162ecfe2fe83'
-          test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = '140c94a9f834bfa923f0ec1f73765c94224a5bf8624ae26f9661f27b3f55a721'
-          test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = 'c217961b435a07d8c1d0f361fd2044c6020aa63e92bbd5c612a5550a2259c860'
-          test "$(jq -r '.runtime.bytes' "$work/receipt.json")" = '11033268'
-          test "$(jq -r '.fileCount' "$work/receipt.json")" = '631'
-          test "$(jq -r '.rulesUnchanged' "$work/receipt.json")" = '98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da'
-      - name: Generate only phase2 test4 from immutable accepted test3
-        run: |
-          set -euo pipefail
-          src=tools/field-evidence-phase2
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          echo "54691398db67a1d44edc14183b477549d88437a56166d1e10a5e2998afe087e5  $src/compile.py" | sha256sum -c -
-          echo "2e5583889c299c987e3dc20c31672b1017d95e6b29dbddc7b2e4fa3d51ac18b1  $src/fields.js" | sha256sum -c -
-          echo "c3e206a0c7ae30ef2dbf1764dfd6833635ab6bbbe5190e7b094a464f0f791d6c  $src/specific.js" | sha256sum -c -
-          echo "29d49f8bf4d8811ccbe9648c2679347fcc501d93fdf35a51668d9992c1e60727  $src/semantic-tests.cjs" | sha256sum -c -
-          echo "c1b46f493afe68744a3935f98dd2fce85d3e13560af54c2cd74e926168f6a781  $src/test_build.py" | sha256sum -c -
-          node "$src/semantic-tests.cjs"
-          python -I "$src/test_build.py" --root app --source "$src" --work "$work" --expect 9193fe87233259e3425cdf0bf60c6645782ac12d1fca31abfe76826425ddbdb3
-          test "$(jq -r '.rootTreeBefore' "$work/receipt.json")" = '140c94a9f834bfa923f0ec1f73765c94224a5bf8624ae26f9661f27b3f55a721'
-          test "$(jq -r '.rootTreeAfter' "$work/receipt.json")" = 'bd07e0015c15e5b9b23504ae487fbd4070fa6c5f22c61e7d5113d7fe328e4bb1'
-          test "$(jq -r '.runtime.sha256' "$work/receipt.json")" = '9193fe87233259e3425cdf0bf60c6645782ac12d1fca31abfe76826425ddbdb3'
-          test "$(jq -r '.runtime.bytes' "$work/receipt.json")" = '11045595'
-          test "$(jq -r '.fileCount' "$work/receipt.json")" = '632'
-          test "$(jq -r '.rulesUnchanged' "$work/receipt.json")" = '98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da'
-      - name: Restore established COS delivery for test4.1 without changing recognition
-        run: |
-          set -euo pipefail
-          src=tools/test-runtime-cos
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          echo "2806806a2d31786dab3f9fcaa94b01a33fe26be1761c3a158a55ed8c4b35d404  $src/build.py" | sha256sum -c -
-          echo "e7b5f4e918c57c1acb3a15f2ed963bc0462948c84805a5cea65d918b2c2ab115  $src/verify_cos.py" | sha256sum -c -
-          python -I "$src/build.py" --root app --out "$work"
-          test "$(jq -r '.inputTree' "$work/receipt.json")" = 'bd07e0015c15e5b9b23504ae487fbd4070fa6c5f22c61e7d5113d7fe328e4bb1'
-          test "$(jq -r '.outputTree' "$work/receipt.json")" = 'b18e37f1ba9371d64ba0f4fa3dcf1ca2cf0a249354a5c42edeaf363433fee342'
-          test "$(jq -r '.allFileCount' "$work/receipt.json")" = '632'
-          test "$(jq -r '.runtimeShaUnchanged' "$work/receipt.json")" = '9193fe87233259e3425cdf0bf60c6645782ac12d1fca31abfe76826425ddbdb3'
-          test "$(jq -r '.rulesShaUnchanged' "$work/receipt.json")" = '98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da'
-          test "$(jq -r '.cos[0].wireSHA' "$work/receipt.json")" = 'a051b550df863d1363c5e60cbb45e278770c6f4f1e3497803a0801e8d4b35c8c'
-          python -I "$src/verify_cos.py" "$work/receipt.json"
-      - name: Promote verified test4.1 to formal v1.23.4 with diagnostics hidden only
-        run: |
-          set -euo pipefail
-          src=tools/formal-v1234/promote.py
-          echo "ff317b9cf9f39f3fee74dad426f6f5054c0af6b2fa3c3ba3d38ba6e5248245b8  $src" | sha256sum -c -
-          python -I "$src" app > /tmp/promotion1234.json
-          cat /tmp/promotion1234.json
-          test "$(jq -r '.inputTree' /tmp/promotion1234.json)" = 'b18e37f1ba9371d64ba0f4fa3dcf1ca2cf0a249354a5c42edeaf363433fee342'
-          test "$(jq -r '.files' /tmp/promotion1234.json)" = '632'
-          test "$(jq -r '.unchanged' /tmp/promotion1234.json)" = '628'
-          echo "af6e8970023c2a91f0a90cf881159468716644e80749e62388920e7f640497fb  app/version-v118-test.json" | sha256sum -c -
-          echo "efbb65774def2d723aaeb6e067bd5d328a57c8e76ead49cdd85ea31548460852  app/index.html" | sha256sum -c -
-          echo "045865b6b7c9666a9d6ad6d1f169e674c72b60eab2c3b7977878bdbe0b25645b  app/coi-serviceworker.js" | sha256sum -c -
-          echo "536196721e024775650cc02133061fefa3cbc75437130782565e18fced02163e  app/core.html" | sha256sum -c -
-      - name: Generate verified opt-in CPU stream A test only
-        run: |
-          set -euo pipefail
-          src=tools/cpu-stream-a1
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          echo "19358b5d4afcd97e8c0266ac969d0a9ed1aadff64d2f0964666babddd234c550  $src/build_a.py" | sha256sum -c -
-          echo "341b393896d349a1a80a60a3d0167c4f9b77124fbef5dac46df7fe843a056b63  $src/shell_a.py" | sha256sum -c -
-          echo "5ae48fb9fcb3a39fd39161bd7973f1252a4f2ad94c793675bf8261b976f3cced  $src/apply.py" | sha256sum -c -
-          python -I "$src/apply.py" app "$work"
-          test "$(jq -r '.files' "$work/receipt.json")" = '632'
-          test "$(jq -r '.unchanged' "$work/receipt.json")" = '628'
-          test "$(jq -r '.inputTree' "$work/receipt.json")" = 'ac69fd55b1715eb323ddd8ae624492280659558e535fed3c00b9c6893a050348'
-          python -I tools/test-runtime-cos/verify_cos.py "$work/receipt.json"
-      - name: Apply verified low-memory LM1 test only
-        run: |
-          set -euo pipefail
-          src=tools/cpu-lm1
-          echo "31ee1726db74ab47f5b8e8182fdc202627b17d8cec95d08189892111fd96fdaf  $src/apply.py" | sha256sum -c -
-          echo "1318a1624991557856c6f6f0c9d371c7d94257f67d98e0695e9efca3743d68a2  $src/verify.py" | sha256sum -c -
-          echo "333bac61692dc8cbc581c235fdaba713c696e0c9ccb731a1099f2993aa9ec01e  $src/shell-receipt.json" | sha256sum -c -
-          echo "2f402b1fcae1179e75ada3464ffb7705b00de25938ee7722920d2180d8f4e4fd  $src/release/manifest.json" | sha256sum -c -
-          python -I "$src/verify.py" "$src/release/manifest.json"
-          python -I "$src/apply.py" app 04f1749eb02f18431fb479241e1d136affb93fdd744e456f7dcb019c4c128390 > /tmp/lm1-apply.json
-          cat /tmp/lm1-apply.json
-          test "$(jq -r '.files' /tmp/lm1-apply.json)" = '632'
-          test "$(jq -r '.unchanged' /tmp/lm1-apply.json)" = '628'
-          echo "35170aa4bc38a6f9a46d32179a36722eff9a4782ea55cc3a5f3d6e01569faf1e  app/test-photoquality/index.html" | sha256sum -c -
-          echo "36d45ffb45a85d73db4656400aa1cb663e3eb7a253da7c92adda50f43b651e76  app/test-photoquality/core.html" | sha256sum -c -
-          echo "494c01fa22d7c9ebd4c1305295aa069e47287add3e64bb17b7e7536288e560e2  app/test-photoquality/coi-serviceworker.js" | sha256sum -c -
-          echo "2eae7927a1aa5bb8cda8ece02f382a8f883590880c9f165ffcdb930e1dd56b3a  app/test-photoquality/version-v118-test.json" | sha256sum -c -
-          node --check app/test-photoquality/coi-serviceworker.js
-      - name: Apply verified unified U1 test only
-        run: |
-          set -euo pipefail
-          src=tools/cpu-u1
-          echo "31ee1726db74ab47f5b8e8182fdc202627b17d8cec95d08189892111fd96fdaf  $src/apply.py" | sha256sum -c -
-          echo "1318a1624991557856c6f6f0c9d371c7d94257f67d98e0695e9efca3743d68a2  $src/verify.py" | sha256sum -c -
-          echo "bb1e2b8bc432b384202556b90142b678909d9bc45f2d8eb99c6d97e1225ab624  $src/shell-receipt.json" | sha256sum -c -
-          echo "85d2bbef8167bc9bc71e1e5a6fc38577c594d8c07a2198fade6266aa06ceba34  $src/release/manifest.json" | sha256sum -c -
-          python -I "$src/verify.py" "$src/release/manifest.json"
-          python -I "$src/apply.py" app 8da6b1339fc3f7edbe441446dcf0da7ba967c89ba7dfc35c76eadb8c5290dad5 > /tmp/u1-apply.json
-          cat /tmp/u1-apply.json
-          test "$(jq -r '.files' /tmp/u1-apply.json)" = '632'
-          test "$(jq -r '.unchanged' /tmp/u1-apply.json)" = '628'
-          echo "a19a391917fa49611f346fe602d2dabc18645c199e4c3bf58c640aac8ec1ead3  app/test-photoquality/index.html" | sha256sum -c -
-          echo "2e825797a38653b767ef97fff8f84ff2d1e983d034b3beb3d808b2e08cbfa234  app/test-photoquality/core.html" | sha256sum -c -
-          echo "66ee7d2717242d0530f6fc4089e8d7fbface25b34cc0081130359cea67fff91d  app/test-photoquality/coi-serviceworker.js" | sha256sum -c -
-          echo "dd3d5ff8d55597ceef333512ce04f2613aa0aaaed5f6ea33ce1b0a50ac487295  app/test-photoquality/version-v118-test.json" | sha256sum -c -
-          node --check app/test-photoquality/coi-serviceworker.js
-      - name: Promote accepted unified U1 to formal v1.23.5
-        run: |
-          set -euo pipefail
-          src=tools/formal-v1235/promote.py
-          echo "f893e4dda94d2670b7042ad01a2b1b7a46ef016c45972052f4f24025d863d97c  $src" | sha256sum -c -
-          python -I "$src" app > /tmp/formal1235.json
-          cat /tmp/formal1235.json
-          test "$(jq -r '.mode' /tmp/formal1235.json)" = full
-          test "$(jq -r '.inputTree' /tmp/formal1235.json)" = '2bb59fdb6fdcb32d1437b36df462416c0d2906775c4a1fba2dd9f16b32b4bd53'
-          test "$(jq -r '.files' /tmp/formal1235.json)" = '632'
-          test "$(jq -r '.unchanged' /tmp/formal1235.json)" = '628'
-          test "$(jq -r '.runtimeSha256' /tmp/formal1235.json)" = 'faacdf8e513d35cc672974c3e09175f981d03f6152587787525de36355c58d42'
-          test "$(jq -r '.rulesSha256' /tmp/formal1235.json)" = '98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da'
-          echo "eafe3318dba5f2be13a11a1941056707befb5b498ac199d74811d872e66850e3  app/index.html" | sha256sum -c -
-          echo "d746b76f37e346611d9aaee5529685d96ee11d53ca2f703721506b461eb2e061  app/core.html" | sha256sum -c -
-          echo "f1b59a5831340383ada05462e7cc0853f7f6b0ee211fc589e8e88bc49ab7907f  app/coi-serviceworker.js" | sha256sum -c -
-          echo "066bfbe87749f810310ba16a6dc1da6832008ae96a0340db7421075be92d04ec  app/version-v118-test.json" | sha256sum -c -
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:

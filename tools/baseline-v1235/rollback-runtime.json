@@ -1,0 +1,18 @@
+{
+  "decodedBytes": 11045595,
+  "runtimeShaUnchanged": "9193fe87233259e3425cdf0bf60c6645782ac12d1fca31abfe76826425ddbdb3",
+  "cos": [
+    {
+      "name": "index-v1234-field-test4-r1-9193fe872332.js",
+      "wireBytes": 3615106,
+      "wireSHA": "a051b550df863d1363c5e60cbb45e278770c6f4f1e3497803a0801e8d4b35c8c",
+      "encoding": "gzip"
+    },
+    {
+      "name": "index-v1234-field-test4-r1-9193fe872332-raw.js",
+      "wireBytes": 11045595,
+      "wireSHA": "9193fe87233259e3425cdf0bf60c6645782ac12d1fca31abfe76826425ddbdb3",
+      "encoding": ""
+    }
+  ]
+}

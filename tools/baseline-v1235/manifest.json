@@ -1,0 +1,140 @@
+{
+  "archive": {
+    "members": {
+      "coi-serviceworker.js": {
+        "sha256": "045865b6b7c9666a9d6ad6d1f169e674c72b60eab2c3b7977878bdbe0b25645b",
+        "slice": [
+          0,
+          13480
+        ]
+      },
+      "core.html": {
+        "sha256": "536196721e024775650cc02133061fefa3cbc75437130782565e18fced02163e",
+        "slice": [
+          13480,
+          66063
+        ]
+      },
+      "index.html": {
+        "sha256": "efbb65774def2d723aaeb6e067bd5d328a57c8e76ead49cdd85ea31548460852",
+        "slice": [
+          79543,
+          132298
+        ]
+      },
+      "recognition-rules-v1184-r17.json": {
+        "sha256": "98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da",
+        "slice": [
+          211841,
+          42243
+        ]
+      },
+      "test-photoquality/coi-serviceworker.js": {
+        "sha256": "16d4b6030c4f97abec7203f2b1c942dfbad070de90e7c2de62c6af41332edabb",
+        "slice": [
+          254084,
+          13277
+        ]
+      },
+      "test-photoquality/core.html": {
+        "sha256": "669003787ca11fddf9f92435ef9f190f278cae65629411fba5537c5d4d311500",
+        "slice": [
+          267361,
+          66026
+        ]
+      },
+      "test-photoquality/experiment/field-evidence-v1234-test1-3fe6022fc6993b12.js": {
+        "sha256": "3fe6022fc6993b124c1e7f7eeb0f644b834056fb1cb883b49aa5b94e13d3410d",
+        "slice": [
+          333387,
+          11012068
+        ]
+      },
+      "test-photoquality/experiment/field-evidence-v1234-test1-814a2c86e124e653.js": {
+        "sha256": "814a2c86e124e653b1adf8672dc1f35ddcc6ffd510d282640232be6ffd129472",
+        "slice": [
+          11345455,
+          11021958
+        ]
+      },
+      "test-photoquality/experiment/field-evidence-v1234-test1-9193fe87233259e3.js": {
+        "sha256": "9193fe87233259e3425cdf0bf60c6645782ac12d1fca31abfe76826425ddbdb3",
+        "slice": [
+          22367413,
+          11045595
+        ]
+      },
+      "test-photoquality/experiment/field-evidence-v1234-test1-c217961b435a07d8.js": {
+        "sha256": "c217961b435a07d8c1d0f361fd2044c6020aa63e92bbd5c612a5550a2259c860",
+        "slice": [
+          33413008,
+          11033268
+        ]
+      },
+      "test-photoquality/index.html": {
+        "sha256": "bf783022fd2c84f38736cd20d21e3516d6cfd0ed74f2494c3effdafb0ebd81a8",
+        "slice": [
+          44446276,
+          132373
+        ]
+      },
+      "test-photoquality/recognition-rules-v1184-r17.json": {
+        "sha256": "98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da",
+        "slice": [
+          211841,
+          42243
+        ]
+      },
+      "test-photoquality/version-v118-test.json": {
+        "sha256": "13adee1c2e15f6ee8c085721b5b8a6955de30da024fa4ce0ab67479295ffe638",
+        "slice": [
+          44578649,
+          1683
+        ]
+      },
+      "version-v118-test.json": {
+        "sha256": "af6e8970023c2a91f0a90cf881159468716644e80749e62388920e7f640497fb",
+        "slice": [
+          44580332,
+          1646
+        ]
+      }
+    },
+    "packedBytes": 3002068,
+    "sha256": "4c456c6bab40799f51c3518ea8e94362d93eb8a18c6fea1cc80c815a137306ab",
+    "unpackedBytes": 44581978
+  },
+  "baseCommit": "de9a334ff6950c9126be49d06c4b32b164e6fd83",
+  "baseTree": "1f9b38630544a5a6934cd2c3f1c14f3ef42a18ee7a8798bc2fa56f8e07638747",
+  "formal486": {
+    "coi-serviceworker.js": "045865b6b7c9666a9d6ad6d1f169e674c72b60eab2c3b7977878bdbe0b25645b",
+    "core.html": "536196721e024775650cc02133061fefa3cbc75437130782565e18fced02163e",
+    "index.html": "efbb65774def2d723aaeb6e067bd5d328a57c8e76ead49cdd85ea31548460852",
+    "version-v118-test.json": "af6e8970023c2a91f0a90cf881159468716644e80749e62388920e7f640497fb"
+  },
+  "formal490": {
+    "coi-serviceworker.js": "f1b59a5831340383ada05462e7cc0853f7f6b0ee211fc589e8e88bc49ab7907f",
+    "core.html": "d746b76f37e346611d9aaee5529685d96ee11d53ca2f703721506b461eb2e061",
+    "index.html": "eafe3318dba5f2be13a11a1941056707befb5b498ac199d74811d872e66850e3",
+    "version-v118-test.json": "066bfbe87749f810310ba16a6dc1da6832008ae96a0340db7421075be92d04ec"
+  },
+  "rollbackTree": "2bb59fdb6fdcb32d1437b36df462416c0d2906775c4a1fba2dd9f16b32b4bd53",
+  "source486": {
+    "build": 486,
+    "commit": "6e312f3f5b394a3ac3ed1e76e43fde2490f79a09",
+    "tree": "ac69fd55b1715eb323ddd8ae624492280659558e535fed3c00b9c6893a050348",
+    "zipSha256": "960f0af2fc0ef44479787ac34b28204aebfc3d69b81437012fbc9f26e20c604e"
+  },
+  "source490": {
+    "build": 490,
+    "commit": "96da94ae429ef680a862130dc89ca1959dfad4b6",
+    "tree": "40e2d887545a257649eedfc6a62dced41faa85da670fa79f33fc1346125dca68",
+    "zipSha256": "35d264583deae8d6be9191940d8c2e6baf47038eeb1dcf32e8d6b0d48155ab91"
+  },
+  "testU1": {
+    "coi-serviceworker.js": "66ee7d2717242d0530f6fc4089e8d7fbface25b34cc0081130359cea67fff91d",
+    "core.html": "2e825797a38653b767ef97fff8f84ff2d1e983d034b3beb3d808b2e08cbfa234",
+    "index.html": "a19a391917fa49611f346fe602d2dabc18645c199e4c3bf58c640aac8ec1ead3",
+    "version-v118-test.json": "dd3d5ff8d55597ceef333512ce04f2613aa0aaaed5f6ea33ce1b0a50ac487295"
+  }
+}
