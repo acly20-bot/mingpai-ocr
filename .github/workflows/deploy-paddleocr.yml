@@ -14,6 +14,7 @@ on:
       - 'tools/cpu-stream-a1/**'
       - 'tools/cpu-lm1/**'
       - 'tools/cpu-u1/**'
+      - 'tools/formal-v1235/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -263,6 +264,23 @@ jobs:
           echo "66ee7d2717242d0530f6fc4089e8d7fbface25b34cc0081130359cea67fff91d  app/test-photoquality/coi-serviceworker.js" | sha256sum -c -
           echo "dd3d5ff8d55597ceef333512ce04f2613aa0aaaed5f6ea33ce1b0a50ac487295  app/test-photoquality/version-v118-test.json" | sha256sum -c -
           node --check app/test-photoquality/coi-serviceworker.js
+      - name: Promote accepted unified U1 to formal v1.23.5
+        run: |
+          set -euo pipefail
+          src=tools/formal-v1235/promote.py
+          echo "f893e4dda94d2670b7042ad01a2b1b7a46ef016c45972052f4f24025d863d97c  $src" | sha256sum -c -
+          python -I "$src" app > /tmp/formal1235.json
+          cat /tmp/formal1235.json
+          test "$(jq -r '.mode' /tmp/formal1235.json)" = full
+          test "$(jq -r '.inputTree' /tmp/formal1235.json)" = '2bb59fdb6fdcb32d1437b36df462416c0d2906775c4a1fba2dd9f16b32b4bd53'
+          test "$(jq -r '.files' /tmp/formal1235.json)" = '632'
+          test "$(jq -r '.unchanged' /tmp/formal1235.json)" = '628'
+          test "$(jq -r '.runtimeSha256' /tmp/formal1235.json)" = 'faacdf8e513d35cc672974c3e09175f981d03f6152587787525de36355c58d42'
+          test "$(jq -r '.rulesSha256' /tmp/formal1235.json)" = '98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da'
+          echo "eafe3318dba5f2be13a11a1941056707befb5b498ac199d74811d872e66850e3  app/index.html" | sha256sum -c -
+          echo "d746b76f37e346611d9aaee5529685d96ee11d53ca2f703721506b461eb2e061  app/core.html" | sha256sum -c -
+          echo "f1b59a5831340383ada05462e7cc0853f7f6b0ee211fc589e8e88bc49ab7907f  app/coi-serviceworker.js" | sha256sum -c -
+          echo "066bfbe87749f810310ba16a6dc1da6832008ae96a0340db7421075be92d04ec  app/version-v118-test.json" | sha256sum -c -
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
