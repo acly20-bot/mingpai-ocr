@@ -13,6 +13,7 @@ on:
       - 'tools/formal-v1234/**'
       - 'tools/cpu-stream-a1/**'
       - 'tools/cpu-lm1/**'
+      - 'tools/cpu-u1/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -243,6 +244,24 @@ jobs:
           echo "36d45ffb45a85d73db4656400aa1cb663e3eb7a253da7c92adda50f43b651e76  app/test-photoquality/core.html" | sha256sum -c -
           echo "494c01fa22d7c9ebd4c1305295aa069e47287add3e64bb17b7e7536288e560e2  app/test-photoquality/coi-serviceworker.js" | sha256sum -c -
           echo "2eae7927a1aa5bb8cda8ece02f382a8f883590880c9f165ffcdb930e1dd56b3a  app/test-photoquality/version-v118-test.json" | sha256sum -c -
+          node --check app/test-photoquality/coi-serviceworker.js
+      - name: Apply verified unified U1 test only
+        run: |
+          set -euo pipefail
+          src=tools/cpu-u1
+          echo "31ee1726db74ab47f5b8e8182fdc202627b17d8cec95d08189892111fd96fdaf  $src/apply.py" | sha256sum -c -
+          echo "1318a1624991557856c6f6f0c9d371c7d94257f67d98e0695e9efca3743d68a2  $src/verify.py" | sha256sum -c -
+          echo "bb1e2b8bc432b384202556b90142b678909d9bc45f2d8eb99c6d97e1225ab624  $src/shell-receipt.json" | sha256sum -c -
+          echo "85d2bbef8167bc9bc71e1e5a6fc38577c594d8c07a2198fade6266aa06ceba34  $src/release/manifest.json" | sha256sum -c -
+          python -I "$src/verify.py" "$src/release/manifest.json"
+          python -I "$src/apply.py" app 8da6b1339fc3f7edbe441446dcf0da7ba967c89ba7dfc35c76eadb8c5290dad5 > /tmp/u1-apply.json
+          cat /tmp/u1-apply.json
+          test "$(jq -r '.files' /tmp/u1-apply.json)" = '632'
+          test "$(jq -r '.unchanged' /tmp/u1-apply.json)" = '628'
+          echo "a19a391917fa49611f346fe602d2dabc18645c199e4c3bf58c640aac8ec1ead3  app/test-photoquality/index.html" | sha256sum -c -
+          echo "2e825797a38653b767ef97fff8f84ff2d1e983d034b3beb3d808b2e08cbfa234  app/test-photoquality/core.html" | sha256sum -c -
+          echo "66ee7d2717242d0530f6fc4089e8d7fbface25b34cc0081130359cea67fff91d  app/test-photoquality/coi-serviceworker.js" | sha256sum -c -
+          echo "dd3d5ff8d55597ceef333512ce04f2613aa0aaaed5f6ea33ce1b0a50ac487295  app/test-photoquality/version-v118-test.json" | sha256sum -c -
           node --check app/test-photoquality/coi-serviceworker.js
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3

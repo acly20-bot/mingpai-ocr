@@ -1,0 +1,38 @@
+{
+  "baseline": "56e151a6f8c2e0096129c409a2ecefbbacdfd88b4de508f24110cbc6fd816cd7",
+  "new_sha256": "faacdf8e513d35cc672974c3e09175f981d03f6152587787525de36355c58d42",
+  "sri": "sha256-+qzfjlE9NcxnKXTD4JF1+YHQP2FSWHeHUl3jY1XFjUI=",
+  "gzip": {
+    "name": "index-v1234-cpu-u1-faacdf8e513d.js",
+    "bytes": 3611536,
+    "sha256": "200eef9112f43b4ca918df116c824175dff77dbef7e5d97f21b2623f3f3247ac",
+    "Content-Type": "application/javascript; charset=utf-8",
+    "Content-Encoding": "gzip"
+  },
+  "raw": {
+    "name": "index-v1234-cpu-u1-faacdf8e513d-raw.js",
+    "bytes": 11060219,
+    "sha256": "faacdf8e513d35cc672974c3e09175f981d03f6152587787525de36355c58d42",
+    "Content-Type": "application/javascript; charset=utf-8",
+    "Content-Encoding": null
+  },
+  "cache": "public, max-age=31536000, immutable",
+  "prefix": "assets/",
+  "routes": {
+    "default": "test-photoquality/",
+    "backend": "WASM 1/2/4 compact when available; CPU stream fallback on original; original WebGPU"
+  },
+  "scope": "isolated only",
+  "b_removed": true,
+  "rules": "98521f913a5dad02dbec28b392c0541105552f74f94fe992078b32b3ad2fc7da",
+  "combinedSource": "7ae6bf7b6b8f4b5314aff9083348046d0432a6206a085f1e712b5a500aaf18a8",
+  "model": {
+    "prefix": "models/",
+    "name": "PP-OCRv6_small_rec_onnx_infer-lm1-65c2d218c5eb.tar",
+    "bytes": 21319680,
+    "sha256": "65c2d218c5eb4929d9c99ba8d3134b578cc7e24fd32c092f35476b8156366200",
+    "Content-Type": "application/octet-stream",
+    "Content-Encoding": null
+  },
+  "newModelFiles": 0
+}
