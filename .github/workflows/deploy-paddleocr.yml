@@ -6,6 +6,7 @@ on:
       - '.github/workflows/deploy-paddleocr.yml'
       - 'tools/baseline-v1235/**'
       - 'tools/cpu-u1/**'
+      - 'tools/excel-e1/**'
       - 'tools/formal-v1235/**'
       - 'tools/recognition-rules/**'
       - 'tools/multiphoto/**'
@@ -144,6 +145,12 @@ jobs:
             curl -fsSL --compressed --retry 2 --max-time 120 "$base/$file" -o "/tmp/$file"
             echo "$sha  /tmp/$file" | sha256sum -c -
           done < /tmp/ort-files
+      - name: Verify Excel E1 component and overlay only test-photoquality
+        run: |
+          set -euo pipefail
+          python -I tools/excel-e1/verify.py
+          python -I tools/excel-e1/apply.py app
+          node --check app/test-photoquality/coi-serviceworker.js
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
