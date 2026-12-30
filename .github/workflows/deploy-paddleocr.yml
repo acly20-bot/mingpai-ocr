@@ -68,7 +68,7 @@ jobs:
           import json
           d=json.load(open('/tmp/scf-health.json'))
           assert d['ok'] is True and d['configured'] is True and d['testOnly'] is False
-          assert d['version']=='5.2.9-v1222-lite-r6-c2-rebuild1' and d['syncProtocol']==1 and d['recoveryProtocol']==0
+          assert d['version'] in ('5.2.9-v1222-lite-r6-c2-rebuild1','5.2.9-v1222-lite-r6-c2-rebuild1-receiptd2') and d['syncProtocol']==1 and d['recoveryProtocol']==0
           assert d['recoveryLookupRevision']==2
           assert d['routeProtocol']==6 and d['repairProtocol']==1 and d['routeConfigured'] is True and d['routeWrites'] is True
           assert d['recoveryLookupProtocol']==0 and d['recoveryRowLimited'] is True and d['recoveryWriteEnabled'] is False
@@ -151,7 +151,7 @@ jobs:
           python -I tools/excel-e1/verify.py
           python -I tools/excel-e1/apply.py app
           node --check tools/excel-e1/diag.js
-          python -I tools/excel-e1/apply-receipt-d1.py app
+          python -I tools/excel-e1/apply-receipt-d2.py app
           node --check app/test-photoquality/coi-serviceworker.js
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
