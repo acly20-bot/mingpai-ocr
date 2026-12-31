@@ -81,7 +81,7 @@ jobs:
           import json
           d=json.load(open('/tmp/export-health.json'))
           s=json.load(open('/tmp/scf-health.json'))
-          assert d['ok'] is True and d['configured'] is True and d['version'] in ('1.1.4-v1222-lite-r6-c2-perf1','1.1.4-v1222-lite-r6-c2-perf1-excel-e1','1.1.4-v1222-lite-r6-c2-perf1-excel-e2h') and d['exportPrefix'] is True
+          assert d['ok'] is True and d['configured'] is True and d['version'] in ('1.1.4-v1222-lite-r6-c2-perf1','1.1.4-v1222-lite-r6-c2-perf1-excel-e1','1.1.4-v1222-lite-r6-c2-perf1-excel-e2h','1.1.4-v1222-lite-r6-c2-perf1-excel-e3h') and d['exportPrefix'] is True
           assert (d['appToken'],d['tableId'])==(s['appToken'],s['tableId'])
           print('PASS perf1 export prefix configuration and shared original target')
           PY
@@ -162,6 +162,12 @@ jobs:
           python -I tools/excel-e1/verify-excel-e2.py
           python -I tools/excel-e1/apply-excel-e2.py app
           node --check app/test-photoquality/coi-serviceworker.js
+      - name: Verify Excel E3 component and overlay only test-photoquality
+        run: |
+          set -euo pipefail
+          python -I tools/excel-e1/verify-excel-e3.py
+          python -I tools/excel-e1/apply-excel-e3.py app
+          node --check app/test-photoquality/coi-serviceworker.js
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
@@ -177,3 +183,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
