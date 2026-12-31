@@ -1,4 +1,4 @@
-name: Deploy Mingpai OCR (verified v1.23.5 baseline)
+name: Deploy Mingpai OCR (verified v1.23.6 E3h baseline)
 on:
   push:
     branches: [main]
@@ -168,6 +168,17 @@ jobs:
           python -I tools/excel-e1/verify-excel-e3.py
           python -I tools/excel-e1/apply-excel-e3.py app
           node --check app/test-photoquality/coi-serviceworker.js
+      - name: Promote verified E3h export to formal v1.23.6 and freeze output hashes
+        run: |
+          set -euo pipefail
+          python - <<'PY2'
+          import json
+          assert json.load(open('/tmp/export-health.json'))['version']=='1.1.4-v1222-lite-r6-c2-perf1-excel-e3h'
+          assert json.load(open('/tmp/scf-health.json'))['version']=='5.2.9-v1222-lite-r6-c2-rebuild1-recoveryd3'
+          PY2
+          python -I tools/excel-e1/apply-formal-e3h.py app
+          node --check app/coi-serviceworker.js
+          (cd app && sha256sum -c ../tools/excel-e1/formal-e3h-sha256.txt)
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
