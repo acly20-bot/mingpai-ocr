@@ -1,6 +1,7 @@
-# 铭牌识别｜v1.23.6 + r17
+# 铭牌识别｜v1.23.7 + r17
 
-- [正式入口](https://acly20-bot.github.io/mingpai-ocr/)；[独立测试入口](https://acly20-bot.github.io/mingpai-ocr/test-photoquality/)（test.6，保留回执诊断及安全补传入口）。
+- [正式入口](https://acly20-bot.github.io/mingpai-ocr/)；[独立测试入口](https://acly20-bot.github.io/mingpai-ocr/test-photoquality/)（v1.23.7-test.1，保留回执诊断及安全补传入口）。
+- 2027-01-01 本人授权正式与测试同步修复温湿度格式：整数去掉全零小数部分，非整数及空值保留；仅8个网页壳变化，旧数据、识别及同步协议不改。微信云端导出需单独更新现有导出云函数至 E3h envint。
 - 2026-12-31 本人验收 E3h 导出修复，批准正式发布。[Actions 正式发布](https://github.com/acly20-bot/mingpai-ocr/actions/runs/52937947632)；[v1.23.6 冻结源](https://github.com/acly20-bot/mingpai-ocr/tree/release-baseline/v1236-excel-e3h-verified) `8faf053f538b7c66c6e56abbfff903b9c7a2a439`。
 - 稳定版复用已验收 U1 主程序与 r17 规则；模型、WASM、Worker、知识库、扫码与本地数据不变。SCF export E3h、sync D3 不变。两条实际待核对记录已安全补传。
 - E3h 本地与微信云导出统一强检/非强检25列；类别、温湿度、日期与隐藏列、统计格式保留。导出文件名：首条单位名称＋实际检定日期跨度。完成日期为当天＋7天，按 `yyyy-mm-dd` 文本缓存。

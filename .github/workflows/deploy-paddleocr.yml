@@ -81,7 +81,7 @@ jobs:
           import json
           d=json.load(open('/tmp/export-health.json'))
           s=json.load(open('/tmp/scf-health.json'))
-          assert d['ok'] is True and d['configured'] is True and d['version'] in ('1.1.4-v1222-lite-r6-c2-perf1','1.1.4-v1222-lite-r6-c2-perf1-excel-e1','1.1.4-v1222-lite-r6-c2-perf1-excel-e2h','1.1.4-v1222-lite-r6-c2-perf1-excel-e3h') and d['exportPrefix'] is True
+          assert d['ok'] is True and d['configured'] is True and d['version'] in ('1.1.4-v1222-lite-r6-c2-perf1','1.1.4-v1222-lite-r6-c2-perf1-excel-e1','1.1.4-v1222-lite-r6-c2-perf1-excel-e2h','1.1.4-v1222-lite-r6-c2-perf1-excel-e3h','1.1.4-v1222-lite-r6-c2-perf1-excel-e3h-envint') and d['exportPrefix'] is True
           assert (d['appToken'],d['tableId'])==(s['appToken'],s['tableId'])
           print('PASS perf1 export prefix configuration and shared original target')
           PY
@@ -171,12 +171,19 @@ jobs:
           set -euo pipefail
           python - <<'PY2'
           import json
-          assert json.load(open('/tmp/export-health.json'))['version']=='1.1.4-v1222-lite-r6-c2-perf1-excel-e3h'
+          assert json.load(open('/tmp/export-health.json'))['version'] in ('1.1.4-v1222-lite-r6-c2-perf1-excel-e3h','1.1.4-v1222-lite-r6-c2-perf1-excel-e3h-envint')
           assert json.load(open('/tmp/scf-health.json'))['version']=='5.2.9-v1222-lite-r6-c2-rebuild1-recoveryd3'
           PY2
           python -I tools/excel-e1/apply-formal-e3h.py app
           node --check app/coi-serviceworker.js
           (cd app && sha256sum -c ../tools/excel-e1/formal-e3h-sha256.txt)
+      - name: Apply temperature and humidity integer formatting in both lanes
+        run: |
+          python -I tools/excel-e1/apply-env-integer.py app
+          node --check app/coi-serviceworker.js
+          node --check app/test-photoquality/coi-serviceworker.js
+          node --test tools/excel-e1/env-integer.test.cjs
+          (cd app && sha256sum -c ../tools/excel-e1/env-integer-sha256.txt)
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
